@@ -1,34 +1,82 @@
-//! One camera of the scene on the network, as a GigE Vision device (engine/gige). The editor says which camera and
-//! with which settings (src/editor/links/gigeCamera.ts), and draws each picture when this asks for one.
+//! Cameras of the scene on the network, as GigE Vision devices (engine/gige). The editor says which cameras and with
+//! which settings (src/editor/links/gigeCamera.ts), and draws each picture when this asks for one.
 //!
-//! The protocol has no login. The camera answers programs on the network of the adapter that the person chose,
+//! The protocol has no login. A device answers programs on the network of the adapter that the person chose,
 //! and one of them at a time controls it. It shows pictures of the scene and changes nothing in it.
 use super::*;
-use oip_gige::{Identity, Picture, PixelFormat, Pixels, Settings, nic, server::Server};
-use std::{net::Ipv4Addr, sync::Weak};
+use oip_gige::{
+    Feed, Identity, MAX_FEEDS, Picture, PixelFormat, Pixels, Settings, addresses,
+    nic::{self, Adapter},
+    server::{Server, Setup},
+};
+use std::{net::Ipv4Addr, sync::{Condvar, Weak}};
 
 const MAX_PIXELS: u64 = super::super::MAX_BODY as u64 / 4;
+/// The pictures that the page has to draw at a time. Its queue of events is short, and a picture takes memory.
+const AT_ONCE: u64 = 8;
 
-pub(super) struct Camera {
-    server: Mutex<Option<Server>>,
+/// The running devices, and the addresses they have only while they run.
+struct Devices {
+    server: Server,
+    // Dropped after the server.
+    _lent: Option<addresses::Lent>,
 }
 
-impl Client for Camera {
+pub(super) struct Cameras {
+    devices: Mutex<Option<Devices>>,
+}
+
+impl Client for Cameras {
     fn close(&self) {
         // Taken out first, since the end of a picture can take a while.
-        let server = self.server.lock().unwrap().take();
-        drop(server);
+        let devices = self.devices.lock().unwrap().take();
+        drop(devices);
+    }
+}
+
+/// Lets [`AT_ONCE`] cameras in, in the order that they come, so that none waits longer than the others.
+#[derive(Default)]
+struct Queue {
+    /// how many have come and how many have gone
+    count: Mutex<(u64, u64)>,
+    gone: Condvar,
+}
+
+struct Turn<'a>(&'a Queue);
+
+impl Queue {
+    fn enter(&self) -> Turn<'_> {
+        let mut count = self.count.lock().unwrap();
+        let mine = count.0;
+        count.0 += 1;
+        while mine >= count.1 + AT_ONCE {
+            count = self.gone.wait(count).unwrap();
+        }
+        Turn(self)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.count.lock().unwrap().1 += 1;
+        self.0.gone.notify_all();
     }
 }
 
 /// The editor's view as a sensor. It does not keep a closed page alive.
-struct View(Weak<Page>);
+struct View {
+    page: Weak<Page>,
+    queue: Queue,
+}
 
 impl oip_gige::Source for View {
-    fn picture(&self) -> Result<Picture, String> {
-        let page = self.0.upgrade().ok_or("the editor is closed")?;
-        let answer = page.ask("picture", json!({})).ok_or("the editor did not draw a picture in time")?;
-        picture(&answer, std::mem::take(&mut *page.picture.lock().unwrap()))
+    fn picture(&self, key: u32) -> Result<Picture, String> {
+        let _turn = self.queue.enter();
+        let page = self.page.upgrade().ok_or("the editor is closed")?;
+        let n = page.next.fetch_add(1, Ordering::Relaxed);
+        let answer = page.ask_as(n, "picture", json!({ "key": key }));
+        let bytes = page.pictures.lock().unwrap().remove(&n).unwrap_or_default();
+        picture(&answer.ok_or("the editor did not draw a picture in time")?, bytes)
     }
 }
 
@@ -73,6 +121,56 @@ fn settings(v: &Value) -> Result<Settings, String> {
     })
 }
 
+/// The cameras that the editor names, with the serial number and the name of each.
+fn cameras(v: &Value) -> Result<Vec<(Feed, String)>, String> {
+    let all = list(v);
+    if all.is_empty() || all.len() > MAX_FEEDS {
+        return Err(format!("Choose 1 to {MAX_FEEDS} cameras"));
+    }
+    all.iter().map(|c| {
+        let key = c["key"].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("no key")?;
+        let text = |key: &str| c[key].as_str().unwrap_or("").to_string();
+        Ok((Feed { key, name: text("name"), settings: settings(&c["camera"])? }, text("serial")))
+    }).collect()
+}
+
+fn setup(adapter: Adapter, serial: String, name: String, feeds: Vec<Feed>) -> Setup {
+    let identity = Identity {
+        serial,
+        name,
+        version: env!("OIP_BUILD_VERSION").into(),
+        ip: adapter.ip,
+        mask: adapter.mask,
+        mac: adapter.mac,
+        mtu: adapter.mtu,
+    };
+    Setup { adapter, identity, feeds }
+}
+
+/// Put the cameras on `adapter`: as streams of one device, or as a device with an address each if `separate`.
+fn start(adapter: &Adapter, cameras: Vec<(Feed, String)>, separate: bool, first: Option<Ipv4Addr>, port: u16, view: View) -> Result<Devices, String> {
+    let (setups, lent) = if separate {
+        let all = nic::adapters().map_err(|e| e.to_string())?;
+        let (mut ips, extra) = addresses::choose(adapter, &all, first, cameras.len())?;
+        let lent = if extra.is_empty() { None } else { Some(addresses::lend(adapter, &extra)?) };
+        ips.extend(extra);
+        let one = |(ip, (feed, serial)): (Ipv4Addr, (Feed, String))| setup(adapter.with(ip), serial, feed.name.clone(), vec![feed]);
+        (ips.into_iter().zip(cameras).map(one).collect(), lent)
+    } else {
+        let name = if cameras.len() == 1 { cameras[0].0.name.clone() } else { "OIP cameras".into() };
+        let serial = cameras[0].1.clone();
+        (vec![setup(adapter.clone(), serial, name, cameras.into_iter().map(|(feed, _)| feed).collect())], None)
+    };
+    let server = Server::start(setups, port, view).map_err(|e| {
+        if e.kind() == io::ErrorKind::AddrInUse {
+            format!("Another program uses UDP port {port}, which GigE Vision needs. Close other camera software on this computer.")
+        } else {
+            e.to_string()
+        }
+    })?;
+    Ok(Devices { server, _lent: lent })
+}
+
 fn adapters() -> Value {
     match nic::adapters() {
         Ok(all) => json!({"adapters": all.iter().map(|a| json!({"name":a.name,"ip":a.ip.to_string(),"mtu":a.mtu})).collect::<Vec<_>>()}),
@@ -86,30 +184,39 @@ impl Page {
             "adapters" => adapters(),
             "open" => self.gige_open(link, generation, options, oip_gige::PORT),
             "settings" | "status" => {
-                let Some(camera) = self.clients.gige.get(link) else { return error(NOT_CONNECTED) };
-                let server = camera.server.lock().unwrap();
-                let Some(server) = server.as_ref() else { return error(NOT_CONNECTED) };
+                let Some(cameras) = self.clients.gige.get(link) else { return error(NOT_CONNECTED) };
+                let devices = cameras.devices.lock().unwrap();
+                let Some(Devices { server, .. }) = devices.as_ref() else { return error(NOT_CONNECTED) };
                 if call == "settings" {
-                    return match settings(&options["camera"]) {
-                        Ok(settings) => {
-                            server.apply(settings);
+                    return match self::cameras(&options["cameras"]) {
+                        Ok(all) => {
+                            server.apply(&all.into_iter().map(|(feed, _)| feed).collect::<Vec<_>>());
                             json!({"error":""})
                         }
                         Err(e) => error(e),
                     };
                 }
-                let s = server.status();
-                json!({"error":"","client":s.client.map(|ip| ip.to_string()),"streaming":s.streaming,"frames":s.frames,"problem":s.error})
+                let status = server.status();
+                let all = status.iter().flat_map(|(ip, s)| s.feeds.iter().map(move |f| json!({
+                    "key": f.key, "address": ip.to_string(), "client": s.client.map(|ip| ip.to_string()), "streaming": f.streaming,
+                    "frames": f.frames, "problem": f.error, "fps": f.rate.map(|r| r.fps), "target": f.rate.map(|r| r.target),
+                })));
+                json!({"error":"","cameras":all.collect::<Vec<_>>()})
             }
             _ => error("not a call of the camera"),
         }
     }
 
     fn gige_open(self: &Arc<Self>, link: u64, generation: u64, options: &Value, port: u16) -> Value {
-        let text = |key: &str| options[key].as_str().unwrap_or("").to_string();
-        let Ok(ip) = text("adapter").parse::<Ipv4Addr>() else { return error("Choose a network adapter") };
-        let settings = match settings(&options["camera"]) {
-            Ok(settings) => settings,
+        let address = |key: &str| options[key].as_str().unwrap_or("").parse::<Ipv4Addr>();
+        let Ok(ip) = address("adapter") else { return error("Choose a network adapter") };
+        let first = match (options["first"].as_str().unwrap_or(""), address("first")) {
+            ("", _) => None,
+            (_, Ok(first)) => Some(first),
+            _ => return error("The first extra address is not an IPv4 address"),
+        };
+        let cameras = match cameras(&options["cameras"]) {
+            Ok(cameras) => cameras,
             Err(e) => return error(e),
         };
         let adapter = match nic::adapters() {
@@ -117,28 +224,20 @@ impl Page {
             Err(e) => return error(e.to_string()),
         };
         let Some(adapter) = adapter else { return error(format!("No network adapter has the address {ip} now")) };
+        let (count, separate) = (cameras.len(), options["separate"] == true);
+        let extra = if separate && count > 1 {
+            "\n\nEach camera gets an address. The adapter is lent those that it lacks while the cameras are on, for which the system asks for an administrator."
+        } else {
+            ""
+        };
         let question = format!(
-            "Put a camera of the scene on the network as a GigE Vision device?\n\nAdapter: {ip}\nUDP port: {port}\n\nPrograms on that network can see its pictures without a password."
+            "Put {count} camera(s) of the scene on the network as GigE Vision devices?\n\nAdapter: {ip}\nUDP port: {port}{extra}\n\nPrograms on that network can see their pictures without a password."
         );
         self.open_client(|c| &c.gige, (link, generation), &question, || {
-            let identity = Identity {
-                serial: text("serial"),
-                name: text("name"),
-                version: env!("OIP_BUILD_VERSION").into(),
-                ip,
-                mask: adapter.mask,
-                mac: adapter.mac,
-                mtu: adapter.mtu,
-            };
-            let server = Server::start(&adapter, port, identity, settings, View(Arc::downgrade(self))).map_err(|e| {
-                error(if e.kind() == io::ErrorKind::AddrInUse {
-                    format!("Another program uses UDP port {port}, which GigE Vision needs. Close other camera software on this computer.")
-                } else {
-                    e.to_string()
-                })
-            })?;
-            let port = server.port();
-            Ok((Arc::new(Camera { server: Mutex::new(Some(server)) }), json!({"error":"","port":port})))
+            let view = View { page: Arc::downgrade(self), queue: Queue::default() };
+            let devices = start(&adapter, cameras, separate, first, port, view).map_err(error)?;
+            let port = devices.server.port();
+            Ok((Arc::new(Cameras { devices: Mutex::new(Some(devices)) }), json!({"error":"","port":port})))
         })
     }
 }
@@ -169,6 +268,23 @@ mod tests {
         assert!(settings(&large).is_err());
     }
 
+    #[test]
+    fn the_queue_lets_a_few_in_and_the_rest_in_turn() {
+        let queue = Queue::default();
+        let mut inside: Vec<_> = (0..AT_ONCE).map(|_| queue.enter()).collect();
+        thread::scope(|scope| {
+            let (tx, rx) = mpsc::channel();
+            let queue = &queue;
+            scope.spawn(move || {
+                let _turn = queue.enter();
+                tx.send(()).unwrap();
+            });
+            assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+            inside.pop();
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        });
+    }
+
     /// The whole way: a client takes control, starts the camera, the page draws and the picture arrives.
     #[test]
     fn a_client_receives_what_the_page_draws() {
@@ -177,7 +293,7 @@ mod tests {
         let (page, rx) = Page::new("test");
         let generation = 1;
         page.clients.gige.reserve(0, generation);
-        let opened = page.gige_open(0, generation, &json!({"adapter":"127.0.0.1","camera":camera(),"serial":"7","name":"eye"}), 0);
+        let opened = page.gige_open(0, generation, &json!({"adapter":"127.0.0.1","cameras":[{"key":4,"camera":camera(),"serial":"7","name":"eye"}]}), 0);
         assert_eq!(opened["error"], "", "{opened}");
         assert_eq!(PERSON.lock().unwrap().1, 1);
 
@@ -200,11 +316,12 @@ mod tests {
         write(0x1_0000, 1);
 
         let asked = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(asked[0], "picture");
+        assert_eq!((&asked[0], &asked[1]["key"]), (&json!("picture"), &json!(4)));
         let rgba: Vec<u8> = (0..16 * 16).flat_map(|i| [i as u8, 10, 200, 255]).collect();
         let answer = json!({"width":16,"height":16,"depth":false});
-        *page.picture.lock().unwrap() = rgba;
-        page.calls.lock().unwrap().remove(&asked[1]["n"].as_u64().unwrap()).unwrap().send(answer).unwrap();
+        let n = asked[1]["n"].as_u64().unwrap();
+        page.pictures.lock().unwrap().insert(n, rgba);
+        page.calls.lock().unwrap().remove(&n).unwrap().send(answer).unwrap();
 
         let mut packet = [0; 2048];
         assert_eq!(stream.recv(&mut packet).unwrap(), 44);

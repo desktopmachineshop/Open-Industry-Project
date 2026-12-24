@@ -72,7 +72,8 @@ import { ViewportToolbar } from './components/ViewportToolbar'
 import { GuardOpeningsBanner } from './components/GuardOpeningsBanner'
 import { EditorController } from './controller'
 import { connectDesktopAgent } from './agent/desktopAgent'
-import { connectGigeCamera } from './links/gigeCamera'
+import { connectGigeCameras, requestGigeReveal } from './links/gigeCamera'
+import { showSlowCameras } from './links/slowCameras'
 import { connectLiveLink, liveCameras } from './links/liveLink'
 import { dismissMouse3dNotice, startMouse3d } from './mouse3d/lazyStart'
 import type { AgentSession } from './agent/agentSession'
@@ -1023,7 +1024,11 @@ export function App({ store, sim, ctrlRef }: AppProps) {
       // Desktop only: serve the agent tools to the shell's MCP server (agent/desktopAgent.ts, docs/agent-tools.md)
       const stopAgent = connectDesktopAgent(store, ctrl, setAgentSession)
       const stopLiveLink = connectLiveLink(() => ctrl.liveSource(), ctrl.liveChanges(), liveCameras(v.cameraFeeds, () => ctrl.liveSource().state.time))
-      const stopGigeCamera = connectGigeCamera(v.cameraFeeds, (id) => store.getState().scene.parts.find((p) => p.id === id)?.name ?? id)
+      const stopGigeCameras = connectGigeCameras(
+        v.cameraFeeds,
+        (id) => store.getState().scene.parts.find((p) => p.id === id)?.name ?? id,
+        (cameras) => showSlowCameras(store, cameras),
+      )
       const stopMouse3d = startMouse3d({ store, view: v, runCommand })
       if (import.meta.env.DEV || new URLSearchParams(location.search).has('hook')) {
         const hook = (window.__oip ??= {})
@@ -1140,7 +1145,7 @@ export function App({ store, sim, ctrlRef }: AppProps) {
         pkgSource?.disconnect()
         stopAgent()
         stopLiveLink()
-        stopGigeCamera()
+        stopGigeCameras()
         stopMouse3d()
         stopOpenRequests()
         stopFileOpens()
@@ -1704,6 +1709,15 @@ export function App({ store, sim, ctrlRef }: AppProps) {
           onAction={(command) => runCommand(command)}
           testId="save-notice"
           tone="info"
+        />
+        <NoticeToast
+          notice={state.cameraNotice}
+          onDismiss={() => store.dismissCameraNotice()}
+          onAction={(command) => {
+            requestGigeReveal()
+            runCommand(command)
+          }}
+          testId="camera-notice"
         />
         <NoticeToast
           notice={state.mouse3dNotice}

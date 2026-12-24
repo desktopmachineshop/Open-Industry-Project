@@ -48,8 +48,8 @@ struct Page {
     events: mpsc::SyncSender<Value>,
     next: &'static AtomicU64,
     calls: Mutex<HashMap<u64, mpsc::SyncSender<Value>>>,
-    /// the pixels of the last reply that had any
-    picture: Mutex<Vec<u8>>,
+    /// the pixels of the replies that had any, by the number of the call
+    pictures: Mutex<HashMap<u64, Vec<u8>>>,
     hub: Arc<Hub>,
     agent: Mutex<mcp::Agent>,
     live: Mutex<live::Link>,
@@ -129,13 +129,16 @@ impl Services {
             }
             "readModel" => model::read_model(data.as_str().unwrap_or("")),
             "reply" => {
-                if let Some(tx) = data["id"]
-                    .as_u64()
-                    .and_then(|n| page.calls.lock().unwrap().remove(&n))
-                {
+                let answered = data["id"].as_u64().and_then(|n| {
+                    let mut calls = page.calls.lock().unwrap();
+                    let tx = calls.remove(&n)?;
+                    // Under the lock, so that a call that gives up at this moment still finds and drops the pixels.
                     if let Some(picture) = picture {
-                        *page.picture.lock().unwrap() = picture;
+                        page.pictures.lock().unwrap().insert(n, picture);
                     }
+                    Some(tx)
+                });
+                if let Some(tx) = answered {
                     let _ = tx.send(data["value"].clone());
                 }
                 Value::Null
@@ -175,7 +178,7 @@ impl Page {
             events: tx,
             next: &NEXT_ID,
             calls: Mutex::default(),
-            picture: Mutex::default(),
+            pictures: Mutex::default(),
             hub,
             agent: Mutex::default(),
             live: Mutex::default(),
@@ -215,8 +218,12 @@ impl Page {
         false
     }
 
-    fn ask(&self, event: &str, mut data: Value) -> Option<Value> {
-        let n = self.next.fetch_add(1, Ordering::Relaxed);
+    fn ask(&self, event: &str, data: Value) -> Option<Value> {
+        self.ask_as(self.next.fetch_add(1, Ordering::Relaxed), event, data)
+    }
+
+    /// Ask with a number that the caller took.
+    fn ask_as(&self, n: u64, event: &str, mut data: Value) -> Option<Value> {
         data[if event == "call" || event == "shell" { "id" } else { "n" }] = n.into();
         let (send, rx) = mpsc::sync_channel(1);
         self.calls.lock().unwrap().insert(n, send);
@@ -227,6 +234,9 @@ impl Page {
             60
         } else if data["data"]["action"] == "step" {
             600
+        } else if event == "picture" {
+            // A slow computer with many cameras draws them, only later.
+            30
         } else {
             5
         };

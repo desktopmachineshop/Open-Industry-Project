@@ -273,9 +273,9 @@
   window.oipGige = {
     adapters: client('gige', 'adapters'), open: client('gige', 'open'), settings: client('gige', 'settings'),
     status: client('gige', 'status'), close: closing(client('gige', 'close')),
-    // `draw` answers with a picture, or rejects with the reason that there is none.
-    onPicture: draw => on('picture')(({ n }) => {
-      draw().then(
+    // `draw` takes the key of a camera and answers with a picture, or rejects with the reason that there is none.
+    onPicture: draw => on('picture')(({ n, key }) => {
+      draw(key).then(
         ({ bytes, ...value }) => fetch(endpoint, {
           method: 'POST', mode: 'same-origin', redirect: 'error', body: bytes,
           headers: { 'X-OIP-Reply': JSON.stringify({ page, op: 'reply', data: { id: n, value } }) },

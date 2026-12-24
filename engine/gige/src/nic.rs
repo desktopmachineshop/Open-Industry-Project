@@ -9,9 +9,22 @@ pub struct Adapter {
     /// all zero for an adapter without one, such as loopback
     pub mac: [u8; 6],
     pub mtu: u32,
+    /// the number of the adapter on Windows, and zero elsewhere
+    pub index: u32,
 }
 
 impl Adapter {
+    /// This adapter with another address. Cameras must not share a hardware address, by which some software tells them
+    /// apart, so this makes one of the locally administered kind.
+    pub fn with(&self, ip: Ipv4Addr) -> Self {
+        let mut other = Self { ip, ..self.clone() };
+        if ip != self.ip && self.mac != [0; 6] {
+            let [_, b, c, d] = ip.octets();
+            other.mac = [self.mac[0] | 2, self.mac[1], self.mac[2], b, c, d];
+        }
+        other
+    }
+
     /// Whether `ip` is on this adapter's own network.
     pub fn reaches(&self, ip: Ipv4Addr) -> bool {
         u32::from(self.ip) & u32::from(self.mask) == u32::from(ip) & u32::from(self.mask)
@@ -42,7 +55,7 @@ pub fn adapters() -> std::io::Result<Vec<Adapter>> {
             match (*entry.ifa_addr).sa_family as i32 {
                 libc::AF_INET if !entry.ifa_netmask.is_null() => {
                     let ip = |a: *const libc::sockaddr| Ipv4Addr::from(u32::from_be((*a.cast::<libc::sockaddr_in>()).sin_addr.s_addr));
-                    out.push(Adapter { name, ip: ip(entry.ifa_addr), mask: ip(entry.ifa_netmask), mac: [0; 6], mtu: 1500 });
+                    out.push(Adapter { name, ip: ip(entry.ifa_addr), mask: ip(entry.ifa_netmask), mac: [0; 6], mtu: 1500, index: 0 });
                 }
                 #[cfg(target_os = "linux")]
                 libc::AF_PACKET => {
@@ -129,7 +142,7 @@ pub fn adapters() -> std::io::Result<Vec<Adapter>> {
                 let ip = Ipv4Addr::from(u32::from_be((*socket.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr));
                 let mask = u32::MAX.checked_shl(32 - (address.OnLinkPrefixLength as u32).min(32)).unwrap_or(0);
                 // Loopback says that it has no limit.
-                out.push(Adapter { name: name.clone(), ip, mask: mask.into(), mac, mtu: entry.Mtu.min(65_535) });
+                out.push(Adapter { name: name.clone(), ip, mask: mask.into(), mac, mtu: entry.Mtu.min(65_535), index: entry.Anonymous1.Anonymous.IfIndex });
             }
         }
     }

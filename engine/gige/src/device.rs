@@ -31,10 +31,23 @@ pub struct Settings {
     pub trigger: bool,
 }
 
-/// Who the camera says it is, and the adapter it is on.
+/// One camera of the device. Each has a stream channel and registers of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Feed {
+    /// what [`crate::Source`] knows it by
+    pub key: u32,
+    /// what vision software shows beside its number
+    pub name: String,
+    pub settings: Settings,
+}
+
+/// The stream channels that the protocol has registers for.
+pub const MAX_FEEDS: usize = 512;
+
+/// Who the device says it is, and the adapter it is on.
 #[derive(Clone, Debug)]
 pub struct Identity {
-    /// at most 15 bytes, to tell cameras apart
+    /// at most 15 bytes, to tell devices apart
     pub serial: String,
     /// at most 15 bytes, the name that a person gave it
     pub name: String,
@@ -46,21 +59,41 @@ pub struct Identity {
     pub mtu: u32,
 }
 
-/// What the camera is doing, for the person who runs it.
+/// What the device is doing, for the person who runs it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
     /// the address of the program that controls it
     pub client: Option<IpAddr>,
+    /// The cameras as the client sees them now, in the order of their stream channels.
+    pub feeds: Vec<FeedStatus>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FeedStatus {
+    pub key: u32,
     pub streaming: bool,
     pub frames: u64,
     pub error: String,
+    /// none until it is measured, and while a trigger decides when a picture is due
+    pub rate: Option<Rate>,
 }
 
-/// Registers of our own start here. Everything below is laid out by the standard.
+/// Frames a second: what leaves, and what the frame rate and the exposure ask for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rate {
+    pub fps: f32,
+    pub target: f32,
+}
+
+/// Registers of our own start here, with a block for each camera. Everything below is laid out by the standard.
 const OWN: u32 = 0x1_0000;
+pub const OWN_STEP: u32 = 0x100;
+/// The registers of a stream channel, which follow each other from the first.
+pub const CHANNELS: u32 = 0x0d00;
+pub const CHANNEL_STEP: u32 = 0x40;
 pub const XML: u32 = 0xC000_0000;
 
-/// The addresses of our own registers.
+/// The addresses of our own registers, for the first camera.
 pub mod reg {
     use super::OWN;
     macro_rules! registers {
@@ -73,7 +106,7 @@ pub mod reg {
         SENSOR_WIDTH = 0x30, SENSOR_HEIGHT = 0x34, FORMAT = 0x38, PAYLOAD = 0x3c,
         FPS = 0x40, EXPOSURE = 0x44, GAIN = 0x48, BLACK_LEVEL = 0x4c, GAMMA = 0x50,
         REVERSE_X = 0x54, REVERSE_Y = 0x58,
-        TRIGGER = 0x5c, TRIGGER_SOFTWARE = 0x60, RESULTING_FPS = 0x64, LOCKED = 0x68,
+        TRIGGER = 0x5c, TRIGGER_SOFTWARE = 0x60, RESULTING_FPS = 0x64, LOCKED = 0x68, IS_DEPTH = 0x6c, IS_PICTURE = 0x70,
     }
 }
 
@@ -110,8 +143,8 @@ const TICKS_PER_SECOND: u64 = 1_000_000_000;
 #[derive(Debug, PartialEq)]
 pub enum Effect {
     /// Send a packet of this many bytes with its IP header, to find the largest that arrives.
-    Test(u32),
-    Resend { block: u16, first: u32, last: u32 },
+    Test { channel: usize, size: u32 },
+    Resend { channel: usize, block: u16, first: u32, last: u32 },
 }
 
 struct Holder {
@@ -122,14 +155,22 @@ struct Holder {
 
 pub struct Device {
     identity: Identity,
-    settings: Settings,
-    /// Settings from the scene that wait for the client to let go.
-    pending: Option<Settings>,
+    channels: Vec<Channel>,
+    /// Cameras of the scene that wait for the client to let go.
+    pending: Option<Vec<Feed>>,
     xml: Vec<u8>,
     started: Instant,
     latched: u64,
     holder: Option<Holder>,
     heartbeat_ms: u32,
+    pub source_port: u16,
+    /// counts starts, so that a stream notices a stop and start between two looks
+    run: u64,
+}
+
+struct Channel {
+    key: u32,
+    settings: Settings,
     width: u32,
     height: u32,
     x: u32,
@@ -143,15 +184,14 @@ pub struct Device {
     packet_size: u32,
     packet_flags: u32,
     packet_delay: u32,
-    pub source_port: u16,
     acquiring: bool,
-    /// counts starts, so that a stream notices a stop and start between two looks
     run: u64,
     triggers: u32,
 }
 
 /// One picture's worth of settings.
 pub struct Job {
+    pub key: u32,
     pub shot: Shot,
     pub to: SocketAddr,
     /// the payload bytes of a packet
@@ -183,90 +223,51 @@ fn word(bytes: &[u8]) -> u32 {
     u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
-impl Device {
-    pub fn new(identity: Identity, settings: Settings) -> Self {
-        let mut device = Self {
-            xml: Vec::new(),
-            packet_size: identity.mtu.clamp(MIN_PACKET, 1500),
-            identity,
-            settings: settings.clone(),
-            pending: None,
-            started: Instant::now(),
-            latched: 0,
-            holder: None,
-            heartbeat_ms: 3000,
-            width: 0,
-            height: 0,
+/// The block that a register is in, and its address in the first one.
+fn place(at: u32) -> (usize, u32) {
+    let split = |start: u32, step: u32| (((at - start) / step) as usize, start + (at - start) % step);
+    if (CHANNELS..CHANNELS + CHANNEL_STEP * MAX_FEEDS as u32).contains(&at) {
+        split(CHANNELS, CHANNEL_STEP)
+    } else if (OWN..OWN + OWN_STEP * MAX_FEEDS as u32).contains(&at) {
+        split(OWN, OWN_STEP)
+    } else {
+        (0, at)
+    }
+}
+
+impl Channel {
+    fn new(feed: Feed, mtu: u32) -> Self {
+        let s = feed.settings;
+        Self {
+            key: feed.key,
+            // The region covers the sensor in whole steps.
             x: 0,
             y: 0,
+            width: s.width / REGION_STEP * REGION_STEP,
+            height: s.height / REGION_STEP * REGION_STEP,
+            settings: Settings {
+                fps: s.fps.clamp(FPS.0, FPS.1),
+                exposure_us: s.exposure_us.clamp(EXPOSURE_US.0, EXPOSURE_US.1),
+                gain_db: s.gain_db.clamp(GAIN_DB.0, GAIN_DB.1),
+                black_level: s.black_level.clamp(BLACK_LEVEL.0, BLACK_LEVEL.1),
+                gamma: s.gamma.clamp(GAMMA.0, GAMMA.1),
+                ..s
+            },
             mode: 0,
             frame_count: 1,
             locked: 0,
             stream_port: 0,
             stream_ip: Ipv4Addr::UNSPECIFIED,
+            packet_size: mtu.clamp(MIN_PACKET, 1500),
             packet_flags: 0,
             packet_delay: 0,
-            source_port: 0,
             acquiring: false,
             run: 0,
             triggers: 0,
-        };
-        device.adopt(settings);
-        device
-    }
-
-    /// Take the settings of the camera in the scene. A client in control keeps its own until it lets go.
-    pub fn apply(&mut self, settings: Settings) {
-        if self.holder.is_some() {
-            self.pending = Some(settings);
-        } else {
-            self.adopt(settings);
         }
     }
 
-    fn adopt(&mut self, s: Settings) {
-        // The region covers the sensor in whole steps.
-        (self.x, self.y) = (0, 0);
-        self.width = s.width / REGION_STEP * REGION_STEP;
-        self.height = s.height / REGION_STEP * REGION_STEP;
-        self.settings = Settings {
-            fps: s.fps.clamp(FPS.0, FPS.1),
-            exposure_us: s.exposure_us.clamp(EXPOSURE_US.0, EXPOSURE_US.1),
-            gain_db: s.gain_db.clamp(GAIN_DB.0, GAIN_DB.1),
-            black_level: s.black_level.clamp(BLACK_LEVEL.0, BLACK_LEVEL.1),
-            gamma: s.gamma.clamp(GAMMA.0, GAMMA.1),
-            ..s
-        };
-        self.xml = xml::describe(&self.settings).into_bytes();
-    }
-
-    pub fn now(&self) -> u64 {
-        self.started.elapsed().as_nanos() as u64
-    }
-
-    pub fn client(&self) -> Option<IpAddr> {
-        self.holder.as_ref().map(|h| h.peer.ip())
-    }
-
-    /// Free the camera when its client has been silent for longer than the heartbeat.
-    pub fn expire(&mut self) {
-        let limit = Duration::from_millis(self.heartbeat_ms as u64);
-        if self.holder.as_ref().is_some_and(|h| h.heard.elapsed() > limit) {
-            self.release();
-        }
-    }
-
-    fn release(&mut self) {
-        self.holder = None;
-        self.stop();
-        self.stream_port = 0;
-        self.locked = 0;
-        if let Some(settings) = self.pending.take() {
-            self.adopt(settings);
-        }
-    }
-
-    pub fn stop(&mut self) {
+    fn stop(&mut self) {
         self.acquiring = false;
         self.triggers = 0;
     }
@@ -277,7 +278,7 @@ impl Device {
     }
 
     /// What the stream does now, or nothing while it is stopped or has nowhere to go.
-    pub fn pace(&self) -> Option<Pace> {
+    fn pace(&self) -> Option<Pace> {
         (self.acquiring && self.stream_port != 0).then(|| Pace {
             run: self.run,
             triggered: self.settings.trigger,
@@ -286,15 +287,10 @@ impl Device {
         })
     }
 
-    pub fn take_trigger(&mut self) -> bool {
-        let ready = self.triggers > 0;
-        self.triggers = self.triggers.saturating_sub(1);
-        ready
-    }
-
-    pub fn job(&self) -> Job {
+    fn job(&self) -> Job {
         let s = &self.settings;
         Job {
+            key: self.key,
             shot: Shot {
                 x: self.x,
                 y: self.y,
@@ -314,7 +310,7 @@ impl Device {
         }
     }
 
-    pub fn stream_to(&self) -> SocketAddr {
+    fn stream_to(&self) -> SocketAddr {
         (self.stream_ip, self.stream_port).into()
     }
 
@@ -322,36 +318,15 @@ impl Device {
         self.width * self.height * self.settings.format.bytes() as u32
     }
 
+    /// A register by its address in the first block.
     fn read(&self, at: u32) -> Option<u32> {
         let s = &self.settings;
-        let (id, mac) = (&self.identity, &self.identity.mac);
         Some(match at {
-            // Version 1.2 of the standard, whose stream headers are what gvsp.rs writes.
-            0x0000 => 0x0001_0002,
-            // Big-endian, a transmitter, UTF-8.
-            0x0004 => 0x8000_0001,
-            0x0008 => u16::from_be_bytes([mac[0], mac[1]]) as u32,
-            0x000c => word(&mac[2..]),
-            // The operating system set the address. Link-local is the one method every device has.
-            0x0010 | 0x0014 => 4,
-            0x0024 => id.ip.into(),
-            0x0034 => id.mask.into(),
-            0x0600 | 0x0904 => 1,
-            0x0900 | 0x0908 | 0x092c | 0x0930 => 0,
-            // A serial number, a name, resends, memory writes and several registers in one command.
-            0x0934 => 0xc000_0007,
-            std_reg::HEARTBEAT => self.heartbeat_ms,
-            0x093c => (TICKS_PER_SECOND >> 32) as u32,
-            0x0940 => TICKS_PER_SECOND as u32,
-            0x0948 => (self.latched >> 32) as u32,
-            0x094c => self.latched as u32,
-            std_reg::CONTROL => self.holder.as_ref().map_or(0, |h| h.privilege),
             std_reg::STREAM_PORT => self.stream_port as u32,
             std_reg::PACKET_SIZE => self.packet_flags | self.packet_size,
             std_reg::PACKET_DELAY => self.packet_delay,
             std_reg::STREAM_IP => self.stream_ip.into(),
-            std_reg::SOURCE_PORT => self.source_port as u32,
-            reg::START | reg::STOP | reg::TRIGGER_SOFTWARE | std_reg::TIMESTAMP_CONTROL => 0,
+            reg::START | reg::STOP | reg::TRIGGER_SOFTWARE => 0,
             reg::MODE => self.mode,
             reg::FRAME_COUNT => self.frame_count,
             reg::WIDTH => self.width,
@@ -376,35 +351,14 @@ impl Device {
             reg::TRIGGER => s.trigger as u32,
             reg::RESULTING_FPS => self.resulting_fps().to_bits(),
             reg::LOCKED => self.locked,
-            _ => {
-                let bytes = self.strings(at)?;
-                word(&bytes)
-            }
+            reg::IS_DEPTH => s.depth as u32,
+            reg::IS_PICTURE => !s.depth as u32,
+            _ => return None,
         })
     }
 
-    /// Four bytes of the text registers, or zeros from the gaps between the registers that a discovery answers with.
-    fn strings(&self, at: u32) -> Option<[u8; 4]> {
-        let id = &self.identity;
-        let fields: [(u32, usize, &str); 7] = [
-            (0x0048, 32, "Open Industry Project"),
-            (0x0068, 32, if self.settings.depth { "Simulated Depth Camera" } else { "Simulated Camera" }),
-            (0x0088, 32, &id.version),
-            (0x00a8, 48, "A camera in a simulated scene"),
-            (0x00d8, 16, &id.serial),
-            (0x00e8, 16, &id.name),
-            (0x0200, 512, &format!("Local:oip_camera.xml;{XML:X};{:X}", self.xml.len())),
-        ];
-        for (start, len, s) in fields {
-            if (start..start + len as u32).contains(&at) {
-                let from = (at - start) as usize;
-                return text(s, len)[from..from + 4].try_into().ok();
-            }
-        }
-        ((at as usize) < DISCOVERY || (0x0400..0x0600).contains(&at)).then_some([0; 4])
-    }
-
-    fn write(&mut self, at: u32, v: u32, peer: SocketAddr, effects: &mut Vec<Effect>) -> u16 {
+    /// Write a register by its address in the first block. The answer is the size of a test packet, if it asks for one.
+    fn write(&mut self, at: u32, v: u32, peer: SocketAddr, run: &mut u64, mtu: u32) -> Result<Option<u32>, u16> {
         let float = |(lo, hi): (f32, f32)| Some(f32::from_bits(v)).filter(|f| (lo..=hi).contains(f));
         let step = |v: u32| v.is_multiple_of(REGION_STEP);
         let (sensor_w, sensor_h) = (self.settings.width, self.settings.height);
@@ -412,31 +366,22 @@ impl Device {
         if self.acquiring
             && matches!(at, reg::WIDTH | reg::HEIGHT | reg::OFFSET_X | reg::OFFSET_Y | reg::FORMAT | std_reg::PACKET_SIZE)
         {
-            return ACCESS_DENIED;
+            return Err(ACCESS_DENIED);
         }
         macro_rules! check {
             ($ok:expr, $do:expr) => {
-                if $ok { $do } else { return INVALID_PARAMETER }
+                if $ok { $do } else { return Err(INVALID_PARAMETER) }
             };
         }
         macro_rules! set {
             ($field:ident, $range:ident) => {
                 match float($range) {
                     Some(f) => self.settings.$field = f,
-                    None => return INVALID_PARAMETER,
+                    None => return Err(INVALID_PARAMETER),
                 }
             };
         }
         match at {
-            std_reg::TIMESTAMP_CONTROL => {
-                if v & 1 != 0 {
-                    self.started = Instant::now();
-                }
-                if v & 2 != 0 {
-                    self.latched = self.now();
-                }
-            }
-            std_reg::HEARTBEAT => self.heartbeat_ms = v.clamp(500, 600_000),
             std_reg::STREAM_PORT => {
                 check!(v <= 0xffff, self.stream_port = v as u16);
                 if v == 0 {
@@ -446,10 +391,10 @@ impl Device {
             std_reg::PACKET_SIZE => {
                 let asked = v & 0xffff;
                 self.packet_flags = v & 0x4000_0000;
-                self.packet_size = (asked / 4 * 4).clamp(MIN_PACKET, self.identity.mtu.clamp(MIN_PACKET, 0xfffc));
+                self.packet_size = (asked / 4 * 4).clamp(MIN_PACKET, mtu.clamp(MIN_PACKET, 0xfffc));
                 // A larger one would arrive in fragments, which some receivers do not put together.
-                if v & 0x8000_0000 != 0 && asked <= self.identity.mtu {
-                    effects.push(Effect::Test(asked));
+                if v & 0x8000_0000 != 0 && asked <= mtu {
+                    return Ok(Some(asked));
                 }
             }
             std_reg::PACKET_DELAY => self.packet_delay = v.min(1_000_000),
@@ -458,7 +403,8 @@ impl Device {
             reg::START => {
                 self.acquiring = true;
                 self.triggers = 0;
-                self.run += 1;
+                *run += 1;
+                self.run = *run;
             }
             reg::STOP => self.stop(),
             reg::MODE => check!(v <= 2, self.mode = v),
@@ -469,7 +415,7 @@ impl Device {
             reg::OFFSET_Y => check!(step(v) && v <= sensor_h - self.height, self.y = v),
             reg::FORMAT => match PixelFormat::from_number(v, self.settings.depth) {
                 Some(format) => self.settings.format = format,
-                None => return INVALID_PARAMETER,
+                None => return Err(INVALID_PARAMETER),
             },
             reg::FPS => set!(fps, FPS),
             reg::EXPOSURE => set!(exposure_us, EXPOSURE_US),
@@ -489,7 +435,188 @@ impl Device {
                 }
             }
             reg::LOCKED => self.locked = v,
-            _ => return if self.read(at).is_some() { WRITE_PROTECT } else { INVALID_ADDRESS },
+            _ => return Err(if self.read(at).is_some() { WRITE_PROTECT } else { INVALID_ADDRESS }),
+        }
+        Ok(None)
+    }
+}
+
+impl Device {
+    /// `feeds`: at least one, and at most [`MAX_FEEDS`].
+    pub fn new(identity: Identity, feeds: Vec<Feed>) -> Self {
+        let mut device = Self {
+            xml: Vec::new(),
+            identity,
+            channels: Vec::new(),
+            pending: None,
+            started: Instant::now(),
+            latched: 0,
+            holder: None,
+            heartbeat_ms: 3000,
+            source_port: 0,
+            run: 0,
+        };
+        device.adopt(feeds);
+        device
+    }
+
+    /// Take the cameras of the scene. A client in control keeps what it has until it lets go.
+    pub fn apply(&mut self, feeds: Vec<Feed>) {
+        if self.holder.is_some() {
+            self.pending = Some(feeds);
+        } else {
+            self.adopt(feeds);
+        }
+    }
+
+    fn adopt(&mut self, mut feeds: Vec<Feed>) {
+        feeds.truncate(MAX_FEEDS);
+        self.xml = xml::describe(&feeds).into_bytes();
+        self.channels = feeds.into_iter().map(|feed| Channel::new(feed, self.identity.mtu)).collect();
+    }
+
+    pub fn now(&self) -> u64 {
+        self.started.elapsed().as_nanos() as u64
+    }
+
+    pub fn client(&self) -> Option<IpAddr> {
+        self.holder.as_ref().map(|h| h.peer.ip())
+    }
+
+    /// Free the camera when its client has been silent for longer than the heartbeat.
+    pub fn expire(&mut self) {
+        let limit = Duration::from_millis(self.heartbeat_ms as u64);
+        if self.holder.as_ref().is_some_and(|h| h.heard.elapsed() > limit) {
+            self.release();
+        }
+    }
+
+    fn release(&mut self) {
+        self.holder = None;
+        for channel in &mut self.channels {
+            channel.stop();
+            channel.stream_port = 0;
+            channel.locked = 0;
+        }
+        if let Some(feeds) = self.pending.take() {
+            self.adopt(feeds);
+        }
+    }
+
+    /// The key of each camera and whether it sends, in the order of the stream channels.
+    pub fn feeds(&self) -> impl Iterator<Item = (u32, bool)> {
+        self.channels.iter().map(|c| (c.key, c.pace().is_some()))
+    }
+
+    pub fn stop(&mut self, channel: usize) {
+        if let Some(channel) = self.channels.get_mut(channel) {
+            channel.stop();
+        }
+    }
+
+    /// What a stream does now, or nothing while it is stopped or has nowhere to go.
+    pub fn pace(&self, channel: usize) -> Option<Pace> {
+        self.channels.get(channel)?.pace()
+    }
+
+    pub fn take_trigger(&mut self, channel: usize) -> bool {
+        let Some(channel) = self.channels.get_mut(channel) else { return false };
+        let ready = channel.triggers > 0;
+        channel.triggers = channel.triggers.saturating_sub(1);
+        ready
+    }
+
+    pub fn job(&self, channel: usize) -> Option<Job> {
+        self.channels.get(channel).map(Channel::job)
+    }
+
+    pub fn stream_to(&self, channel: usize) -> Option<SocketAddr> {
+        self.channels.get(channel).map(Channel::stream_to)
+    }
+
+    fn read(&self, at: u32) -> Option<u32> {
+        let (id, mac) = (&self.identity, &self.identity.mac);
+        Some(match at {
+            // Version 1.2 of the standard, whose stream headers are what gvsp.rs writes.
+            0x0000 => 0x0001_0002,
+            // Big-endian, a transmitter, UTF-8.
+            0x0004 => 0x8000_0001,
+            0x0008 => u16::from_be_bytes([mac[0], mac[1]]) as u32,
+            0x000c => word(&mac[2..]),
+            // The operating system set the address. Link-local is the one method every device has.
+            0x0010 | 0x0014 => 4,
+            0x0024 => id.ip.into(),
+            0x0034 => id.mask.into(),
+            0x0600 => 1,
+            0x0904 => self.channels.len() as u32,
+            0x0900 | 0x0908 | 0x092c | 0x0930 => 0,
+            // A serial number, a name, resends, memory writes and several registers in one command.
+            0x0934 => 0xc000_0007,
+            std_reg::HEARTBEAT => self.heartbeat_ms,
+            0x093c => (TICKS_PER_SECOND >> 32) as u32,
+            0x0940 => TICKS_PER_SECOND as u32,
+            0x0948 => (self.latched >> 32) as u32,
+            0x094c => self.latched as u32,
+            std_reg::CONTROL => self.holder.as_ref().map_or(0, |h| h.privilege),
+            std_reg::TIMESTAMP_CONTROL => 0,
+            _ => {
+                let (channel, first) = place(at);
+                if (CHANNELS..).contains(&first) {
+                    let channel = self.channels.get(channel)?;
+                    return if first == std_reg::SOURCE_PORT { Some(self.source_port as u32) } else { channel.read(first) };
+                }
+                let bytes = self.strings(at)?;
+                word(&bytes)
+            }
+        })
+    }
+
+    /// Four bytes of the text registers, or zeros from the gaps between the registers that a discovery answers with.
+    fn strings(&self, at: u32) -> Option<[u8; 4]> {
+        let id = &self.identity;
+        let fields: [(u32, usize, &str); 7] = [
+            (0x0048, 32, "Open Industry Project"),
+            (0x0068, 32, if self.channels.iter().all(|c| c.settings.depth) { "Simulated Depth Camera" } else { "Simulated Camera" }),
+            (0x0088, 32, &id.version),
+            (0x00a8, 48, "Cameras in a simulated scene"),
+            (0x00d8, 16, &id.serial),
+            (0x00e8, 16, &id.name),
+            (0x0200, 512, &format!("Local:oip_camera.xml;{XML:X};{:X}", self.xml.len())),
+        ];
+        for (start, len, s) in fields {
+            if (start..start + len as u32).contains(&at) {
+                let from = (at - start) as usize;
+                return text(s, len)[from..from + 4].try_into().ok();
+            }
+        }
+        ((at as usize) < DISCOVERY || (0x0400..0x0600).contains(&at)).then_some([0; 4])
+    }
+
+    fn write(&mut self, at: u32, v: u32, peer: SocketAddr, effects: &mut Vec<Effect>) -> u16 {
+        match at {
+            std_reg::TIMESTAMP_CONTROL => {
+                if v & 1 != 0 {
+                    self.started = Instant::now();
+                }
+                if v & 2 != 0 {
+                    self.latched = self.now();
+                }
+            }
+            std_reg::HEARTBEAT => self.heartbeat_ms = v.clamp(500, 600_000),
+            _ => {
+                let (channel, first) = place(at);
+                if first < CHANNELS {
+                    return if self.read(at).is_some() { WRITE_PROTECT } else { INVALID_ADDRESS };
+                }
+                let Some(to) = self.channels.get_mut(channel) else { return INVALID_ADDRESS };
+                match to.write(first, v, peer, &mut self.run, self.identity.mtu) {
+                    Ok(None) => {}
+                    Ok(Some(size)) => effects.push(Effect::Test { channel, size }),
+                    // The device answers for this one.
+                    Err(INVALID_ADDRESS) if first == std_reg::SOURCE_PORT => return WRITE_PROTECT,
+                    Err(status) => return status,
+                }
+            }
         }
         OK
     }
@@ -569,6 +696,7 @@ impl Device {
             0x0040 => {
                 if mine && body.len() >= 12 {
                     effects.push(Effect::Resend {
+                        channel: u16::from_be_bytes([body[0], body[1]]) as usize,
                         block: u16::from_be_bytes([body[2], body[3]]),
                         first: word(&body[4..]) & 0xff_ffff,
                         last: word(&body[8..]) & 0xff_ffff,
@@ -678,12 +806,16 @@ mod tests {
         }
     }
 
+    fn feeds(all: &[Settings]) -> Vec<Feed> {
+        all.iter().zip(7..).map(|(s, key)| Feed { key, name: format!("Eye {key}"), settings: s.clone() }).collect()
+    }
+
     fn device() -> Device {
         let identity = Identity {
             serial: "1234".into(), name: "Line 1".into(), version: "test".into(), ip: [10, 0, 0, 2].into(),
             mask: [255, 255, 255, 0].into(), mac: [2, 1, 2, 3, 4, 5], mtu: 1500,
         };
-        Device::new(identity, settings())
+        Device::new(identity, feeds(&[settings()]))
     }
 
     struct Client(SocketAddr);
@@ -756,10 +888,10 @@ mod tests {
         a.write(&mut d, std_reg::CONTROL, CONTROL);
         a.write(&mut d, std_reg::STREAM_PORT, 6000);
         a.write(&mut d, reg::START, 1);
-        assert!(d.pace().is_some());
+        assert!(d.pace(0).is_some());
         d.holder.as_mut().unwrap().heard -= Duration::from_secs(4);
         assert_eq!(b.write(&mut d, std_reg::CONTROL, CONTROL), OK);
-        assert!(d.pace().is_none());
+        assert!(d.pace(0).is_none());
     }
 
     #[test]
@@ -805,10 +937,36 @@ mod tests {
         let mut d = device();
         let a = Client::new(9);
         a.write(&mut d, std_reg::CONTROL, CONTROL);
-        d.apply(Settings { width: 1280, ..settings() });
+        d.apply(feeds(&[Settings { width: 1280, ..settings() }]));
         assert_eq!(a.read(&mut d, reg::SENSOR_WIDTH), 642);
         a.write(&mut d, std_reg::CONTROL, 0);
         assert_eq!(a.read(&mut d, reg::SENSOR_WIDTH), 1280);
+    }
+
+    #[test]
+    fn each_camera_has_a_stream_and_settings_of_its_own() {
+        let mut d = device();
+        d.apply(feeds(&[settings(), Settings { width: 320, trigger: true, ..settings() }]));
+        let a = Client::new(9);
+        let second = |at: u32| at + if at >= OWN { OWN_STEP } else { CHANNEL_STEP };
+        assert_eq!(a.read(&mut d, 0x0904), 2);
+        a.write(&mut d, std_reg::CONTROL, CONTROL);
+        assert_eq!([reg::WIDTH, second(reg::WIDTH)].map(|at| a.read(&mut d, at)), [640, 320]);
+        a.write(&mut d, second(std_reg::STREAM_PORT), 6001);
+        a.write(&mut d, second(reg::START), 1);
+        assert!(d.pace(0).is_none() && d.pace(1).unwrap().triggered);
+        assert_eq!(d.feeds().collect::<Vec<_>>(), [(7, false), (8, true)]);
+        // The first may still change its size, and there is no third.
+        assert_eq!(a.write(&mut d, reg::WIDTH, 160), OK);
+        assert_eq!(a.write(&mut d, second(reg::WIDTH), 160), ACCESS_DENIED);
+        assert_eq!(a.write(&mut d, second(second(reg::WIDTH)), 160), INVALID_ADDRESS);
+        let asked = a.send(&mut d, 0x40, &[1 << 16 | 5, 2, 3]).2;
+        assert_eq!(asked, [Effect::Resend { channel: 1, block: 5, first: 2, last: 3 }]);
+        // Another camera list waits for the client, and then stops the streams of the old one.
+        d.apply(feeds(&[settings()]));
+        assert!(d.pace(1).is_some());
+        a.write(&mut d, std_reg::CONTROL, 0);
+        assert!(d.pace(1).is_none() && a.read(&mut d, 0x0904) == 1);
     }
 
     #[test]
@@ -818,7 +976,7 @@ mod tests {
         a.write(&mut d, std_reg::CONTROL, CONTROL);
         assert_eq!(a.send(&mut d, 0x82, &[std_reg::PACKET_SIZE, 0x8000_0000 | 9000]).2, []);
         assert_eq!(a.read(&mut d, std_reg::PACKET_SIZE), 1500);
-        assert_eq!(a.send(&mut d, 0x82, &[std_reg::PACKET_SIZE, 0xc000_0000 | 1400]).2, [Effect::Test(1400)]);
+        assert_eq!(a.send(&mut d, 0x82, &[std_reg::PACKET_SIZE, 0xc000_0000 | 1400]).2, [Effect::Test { channel: 0, size: 1400 }]);
         assert_eq!(a.read(&mut d, std_reg::PACKET_SIZE), 0x4000_0000 | 1400);
     }
 
@@ -870,7 +1028,7 @@ mod tests {
                 packet[8..12].copy_from_slice(&at.to_be_bytes());
             }
             d.handle(&packet, a.0, &mut Vec::new());
-            let _ = (d.pace(), d.job());
+            let _ = (d.pace(0), d.job(0));
         }
     }
 }

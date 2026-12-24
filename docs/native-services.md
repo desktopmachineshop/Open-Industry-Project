@@ -50,8 +50,8 @@ projects. The benchmark page has no service API.
   Elsewhere the link says so when it starts.
 * **OPC UA server** publishes a simulated controller's variables to a SCADA or HMI. Starting it asks for
   approval. It listens on this computer only, unless the network setting is on.
-* **Network camera** puts one camera of the scene on the network of a chosen adapter, as a
-  [GigE Vision device](#network-camera). Starting it asks for approval. The protocol has no password.
+* **Network cameras** puts cameras of the scene on the network of a chosen adapter, as
+  [GigE Vision devices](#network-cameras). Starting them asks for approval. The protocol has no password.
 
 ### Desktop polling
 
@@ -113,10 +113,10 @@ without another prompt. An open link keeps the page running while the window is 
   too. While the program is stopped, reads return `BadOutOfService` and writes `BadInvalidState`. The status
   line lists a client once it has browsed, read or written.
 
-### Network camera
+### Network cameras
 
-**Settings > Connections > Network camera** makes one camera of the scene (a part with a
-[camera link](part-authoring-guide.md), such as the Vision Camera) a GigE Vision device for vision software.
+**Settings > Connections > Network cameras** makes cameras of the scene (parts with a
+[camera link](part-authoring-guide.md), such as the Vision Camera) GigE Vision devices for vision software.
 [engine/gige](../engine/gige) holds the device: discovery and control on UDP port 3956, the register map with its
 GenICam description, and the image stream. It is written for interoperability from public information, and is
 neither certified nor tested by the A3, which owns the GigE Vision standard.
@@ -134,17 +134,41 @@ change in the Inspector waits until it lets go.
 | Frame rate | 0.1 to 60 a second in real time. The exposure time and the speed of the computer limit it |
 | Exposure, gain | 10 to 1000000 µs, 0 to 48 dB. 10000 µs at 0 dB is as bright as the 3D view |
 | Trigger | software trigger only |
-| Clients | one at a time controls the camera and receives its pictures. A client may ask for a lost packet again |
+| Clients | one at a time controls a device and receives its pictures. A client may ask for a lost packet again |
+| Cameras | up to 512 on one address, which is what the protocol has registers for. The speed of the computer is the real limit |
 
 The scene is drawn with 8 bits a channel, so the 10, 12 and 16-bit formats have no more detail than that. A long
 exposure does not blur movement, and gain adds no noise. There is no lens distortion or depth of field.
 
-Vision software usually wants a network adapter of its own, often with its own driver, so run it on another
+GigE Vision knows a camera by its address and has one fixed port, so several cameras share the network in one of two
+ways, under **Addresses**:
+
+* **One address for all cameras**: one device with a stream channel for each. `SourceSelector` or
+  `GevStreamChannelSelector` chooses the camera that the other features are about, and camera *n* sends on channel
+  *n*. This needs no special rights. Some vision software opens only the first channel.
+* **An address for each camera**: a device for each. The first has the address of the adapter. The others take
+  further addresses that the adapter has already, and [lend it](../engine/gige/src/addresses.rs) the rest, which only
+  an administrator may do: the system asks once each time the cameras are turned on. The addresses go when the
+  cameras are turned off or the app ends, also after a crash. The app uses addresses that nothing answers at, or
+  those from **First extra address** on. A device that is switched off does not answer, so ask who runs the network
+  which addresses are reserved. On Linux this needs `pkexec` and `ip`.
+
+With one camera the two are the same. The cameras are fixed while they are on.
+
+Each camera's line in Settings shows the frame rate that leaves and the target, which is the requested rate or what
+the exposure leaves room for. A camera that stays below 90 % of it for 5 seconds is marked there, and a notice says
+so once. A triggered camera has no target.
+
+Software that uses the system's own sockets can also run on the same computer. Choose the adapter with the
+computer's LAN address, not loopback, which no client searches.
+
+Industrial vision software often takes a network adapter over with a driver of its own, so run it on another
 computer, or connect two adapters of one computer with a cable. The firewall must let UDP 3956 in.
-Without the simulator, a moving pattern checks the network:
+Without the simulator, a moving pattern checks the network, here with three cameras. Leave `separate` out for one
+address:
 
 ```sh
-cargo run --release --manifest-path engine/gige/Cargo.toml --example test_pattern -- <address of the adapter>
+cargo run --release --manifest-path engine/gige/Cargo.toml --example test_pattern -- <address of the adapter> 3 separate
 ```
 
 ### Service sessions

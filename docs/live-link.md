@@ -153,7 +153,7 @@ every camera of the parts in the scene, at their params now. The id stays the sa
 URL carries it encoded (`p1%2Feye`). `fx`, `fy`, `cx` and `cy` are the pinhole intrinsics in pixels with the centre of
 the top-left pixel at `(0, 0)` and no lens distortion. `sensor` holds the exposure, gain, black level, gamma and mirroring,
 which colour pictures have applied. Its `pixelFormat` and `trigger` are for the
-[network camera](native-services.md#network-camera) only.
+[network camera](native-services.md#network-cameras) only.
 
 ### `GET /v1/cameras/<id>/frame`
 

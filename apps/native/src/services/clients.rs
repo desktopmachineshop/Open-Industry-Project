@@ -84,7 +84,7 @@ pub(super) struct Clients {
     ads: Links<ads::Link>,
     opcua: Links<opcua::Link>,
     servers: Links<opcua_server::Server>,
-    gige: Links<gige::Camera>,
+    gige: Links<gige::Cameras>,
 }
 
 impl Clients {
@@ -158,7 +158,7 @@ impl Page {
         let (call, options) = (data["call"].as_str().unwrap_or("").to_string(), data["options"].clone());
         let answer = data["n"].clone();
         let link = options.get("link").map_or(Some(0), Value::as_u64);
-        // One device has the port of the protocol, so there is one camera.
+        // One link has all cameras, since they share the port of the protocol.
         let last = match op {
             "opcuaServer" => BROWSE_LINK - 1,
             "gige" => 0,

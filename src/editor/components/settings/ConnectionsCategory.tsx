@@ -1,10 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import { liveLinkApi, onLiveLinkReveal, takeLiveLinkReveal, type LiveLinkState } from '../../links/liveLink'
-import { gigeApi, gigeCamera, type GigeAdapter, type GigeCameraSession } from '../../links/gigeCamera'
+import { gigeApi, gigeCameras, onGigeReveal, takeGigeReveal, type GigeAdapter, type GigeCameraSession, type GigeCameraState } from '../../links/gigeCamera'
 import { agentDoorApi, onAgentDoorReveal, takeAgentDoorReveal, type AgentDoorState } from '../../agent/desktopAgent'
 import { defineMessages, t } from '../../../core/i18n'
-import { CopyButton, Group, Row, SM, Switch, useRevealRequest } from './shared'
+import { CopyButton, Group, keepKeys, Row, SM, Switch, useRevealRequest } from './shared'
 
 const M = defineMessages('settings', {
   liveLink: 'Live link',
@@ -35,19 +35,31 @@ const M = defineMessages('settings', {
   liveLoadHint: 'put a compiled program in the project, as PLC > Load Compiled Program does',
   liveLinkCouldNotStart: 'The live link could not start: {error}',
   liveLinkNotStarted: 'off this time: {error}. Turn it on to try again.',
-  gige: 'Network camera',
-  gigeOn: 'Put a camera of the scene on the network',
-  gigeOnHint: 'vision software finds it as a GigE Vision camera. Programs on that network can see its pictures without a password. The Inspector has its resolution, frame rate, exposure and other settings.',
+  gige: 'Network cameras',
+  gigeOn: 'Put cameras of the scene on the network',
+  gigeOnHint: 'vision software finds them as GigE Vision cameras. Programs on that network can see their pictures without a password. The Inspector has their resolution, frame rate, exposure and other settings.',
   gigeNoCameras: 'add a Vision Camera to the scene first',
-  gigeCamera: 'Camera',
   gigeAdapter: 'Network adapter',
   gigeAdapterHint: 'the one that is connected to the vision software',
-  gigeStatus: 'Status',
-  gigeWaiting: 'Waiting for vision software',
-  gigeConnected: 'Connected to {client}',
-  gigeStreaming: 'Sending to {client}: {frames} pictures',
-  gigeProblem: 'The last picture was not sent: {error}',
-  gigeStopped: 'The camera is off: {error}',
+  gigeAddresses: 'Addresses',
+  gigeShared: 'One address for all cameras',
+  gigeSeparate: 'An address for each camera',
+  gigeSharedHint: 'one device with a stream for each camera. It needs no administrator, but some vision software opens only the first stream.',
+  gigeSeparateHint: 'each camera is a device, which suits all vision software. The system asks for an administrator to lend the adapter the addresses it lacks, until the cameras are turned off.',
+  gigeFirst: 'First extra address',
+  gigeFirstHint: 'leave it empty to use addresses that nothing answers at. Ask who runs the network which ones are reserved, since a device that is switched off does not answer.',
+  gigeFirstAny: 'automatic',
+  gigeIncluded: 'included when you turn the cameras on',
+  gigeLeftOut: 'left out',
+  gigeOpening: 'starting',
+  gigeAt: 'stream {n} of {address}',
+  gigeWaiting: '{where}, waiting for vision software',
+  gigeConnected: '{where}, connected to {client}',
+  gigeStreaming: '{where}, sending to {client}: {frames} pictures',
+  gigeRate: '{where}, sending to {client}: {fps} of {target} pictures a second',
+  gigeSlow: 'Too slow: {status}. Lower the resolution or the frame rate, or turn cameras off.',
+  gigeProblem: '{where}, the last picture was not sent: {error}',
+  gigeStopped: 'The cameras are off: {error}',
   agentConnections: 'Agent connections',
   allowAgents: 'Allow AI agents to connect',
   allowAgentsHint: 'lets an AI agent on this computer edit and run the open project. Any program on this computer can connect while it is on.',
@@ -230,15 +242,31 @@ function LiveLinkGroup(): ReactElement | null {
   )
 }
 
-/** One camera of the scene as a GigE Vision device (docs/native-services.md, "Network camera"). Desktop only. The shell
+/** What a network camera does, in a line. */
+function gigeStatus(c: GigeCameraState, stream: number | null): string {
+  const where = stream === null ? c.address : t(M.gigeAt, { n: stream, address: c.address })
+  const { client, fps, target } = c
+  if (!c.address) return t(M.gigeOpening)
+  if (!client) return t(M.gigeWaiting, { where })
+  if (c.problem) return t(M.gigeProblem, { where, error: c.problem })
+  if (!c.streaming) return t(M.gigeConnected, { where, client })
+  if (fps === null || target === null) return t(M.gigeStreaming, { where, client, frames: c.frames })
+  const status = t(M.gigeRate, { where, client, fps: fps.toFixed(1), target: target.toFixed(1) })
+  return c.slow ? t(M.gigeSlow, { status }) : status
+}
+
+/** Cameras of the scene as GigE Vision devices (docs/native-services.md, "Network cameras"). Desktop only. The shell
  *  asks the person before it opens the port. */
-function NetworkCameraGroup({ session }: { session: GigeCameraSession }): ReactElement {
+function NetworkCamerasGroup({ session }: { session: GigeCameraSession }): ReactElement {
   const state = useSyncExternalStore(session.subscribe, session.state)
   const [cameras] = useState(() => session.cameras())
   const [adapters, setAdapters] = useState<GigeAdapter[]>([])
   const [failed, setFailed] = useState('')
-  const [camera, setCamera] = useState(state.camera || (cameras[0]?.id ?? ''))
-  const [adapter, setAdapter] = useState(state.adapter)
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set(state.phase === 'off' ? [] : cameras.map((c) => c.id).filter((id) => !state.cameras.some((c) => c.id === id))))
+  const [adapter, setAdapter] = useState(state.options.adapter)
+  const [separate, setSeparate] = useState(state.options.separate)
+  const [first, setFirst] = useState(state.options.first)
+  const ref = useRevealRequest('connections', takeGigeReveal, onGigeReveal, true)
   useEffect(() => {
     let live = true
     session
@@ -256,29 +284,22 @@ function NetworkCameraGroup({ session }: { session: GigeCameraSession }): ReactE
   }, [session])
   const off = state.phase === 'off'
   const stopped = off ? state.error || failed : ''
-  const status = !state.client
-    ? t(M.gigeWaiting)
-    : state.streaming
-      ? t(M.gigeStreaming, { client: state.client, frames: state.frames })
-      : t(M.gigeConnected, { client: state.client })
+  const chosen = cameras.filter((c) => !left.has(c.id)).map((c) => c.id)
+  const include = (id: string, on: boolean): void => {
+    const next = new Set(left)
+    if (on) next.delete(id)
+    else next.add(id)
+    setLeft(next)
+  }
   return (
-    <Group title={t(M.gige)} testId="settings-gige">
-      <Row label={t(M.gigeOn)} hint={stopped ? t(M.gigeStopped, { error: stopped }) : t(cameras.length === 0 ? M.gigeNoCameras : M.gigeOnHint)}>
+    <Group title={t(M.gige)} testId="settings-gige" sectionRef={ref}>
+      <Row label={t(M.gigeOn)} hint={stopped ? t(M.gigeStopped, { error: stopped }) : state.error || t(cameras.length === 0 ? M.gigeNoCameras : M.gigeOnHint)}>
         <Switch
           testId="setting-gige"
           checked={!off}
-          disabled={state.phase === 'opening' || (off && (!camera || !adapter))}
-          onChange={(on) => (on ? void session.start(camera, adapter) : session.stop())}
+          disabled={off && (chosen.length === 0 || !adapter)}
+          onChange={(on) => (on ? void session.start(chosen, { adapter, separate, first: separate ? first.trim() : '' }) : session.stop())}
         />
-      </Row>
-      <Row label={t(M.gigeCamera)}>
-        <select className="setting-select" data-testid="setting-gige-camera" value={camera} disabled={!off} onChange={(e) => setCamera(e.target.value)}>
-          {cameras.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
       </Row>
       <Row label={t(M.gigeAdapter)} hint={t(M.gigeAdapterHint)}>
         <select className="setting-select" data-testid="setting-gige-adapter" value={adapter} disabled={!off} onChange={(e) => setAdapter(e.target.value)}>
@@ -289,24 +310,51 @@ function NetworkCameraGroup({ session }: { session: GigeCameraSession }): ReactE
           ))}
         </select>
       </Row>
-      {state.phase === 'on' && (
-        <Row label={t(M.gigeStatus)} hint={state.error ? t(M.gigeProblem, { error: state.error }) : undefined}>
-          <span className="setting-path" data-testid="setting-gige-status">
-            {status}
-          </span>
+      {cameras.length > 1 && (
+        <Row label={t(M.gigeAddresses)} hint={t(separate ? M.gigeSeparateHint : M.gigeSharedHint)}>
+          <select className="setting-select" data-testid="setting-gige-addresses" value={separate ? 'separate' : 'shared'} disabled={!off} onChange={(e) => setSeparate(e.target.value === 'separate')}>
+            <option value="shared">{t(M.gigeShared)}</option>
+            <option value="separate">{t(M.gigeSeparate)}</option>
+          </select>
         </Row>
       )}
+      {cameras.length > 1 && separate && (
+        <Row label={t(M.gigeFirst)} hint={t(M.gigeFirstHint)}>
+          <input
+            className="setting-input"
+            data-testid="setting-gige-first"
+            type="text"
+            maxLength={15}
+            placeholder={t(M.gigeFirstAny)}
+            value={first}
+            disabled={!off}
+            onChange={(e) => setFirst(e.target.value)}
+            onKeyDown={keepKeys}
+          />
+        </Row>
+      )}
+      {cameras.map((c) => {
+        const at = state.cameras.findIndex((o) => o.id === c.id)
+        const now = state.cameras[at]
+        const several = !state.options.separate && state.cameras.length > 1
+        const hint = now ? gigeStatus(now, several ? at : null) : t(left.has(c.id) || !off ? M.gigeLeftOut : M.gigeIncluded)
+        return (
+          <Row key={c.id} label={c.name} hint={hint} warn={now?.slow}>
+            <Switch testId={`setting-gige-camera-${c.id}`} checked={off ? !left.has(c.id) : now !== undefined} disabled={!off} onChange={(on) => include(c.id, on)} />
+          </Row>
+        )
+      })}
     </Group>
   )
 }
 
 export function ConnectionsCategory(): ReactElement {
-  const camera = gigeCamera()
+  const cameras = gigeCameras()
   return (
     <>
       <AgentConnectionsGroup />
       <LiveLinkGroup />
-      {camera && <NetworkCameraGroup session={camera} />}
+      {cameras && <NetworkCamerasGroup session={cameras} />}
     </>
   )
 }

@@ -433,6 +433,15 @@ export class EditorStore {
     this.setState({ mouse3dNotice: { key: this.noticeSeq++, title, message, action, stay: true } })
   }
 
+  /** Say that network cameras stay below their frame rate. */
+  showCameraNotice(title: string, message: string, action: Notice['action']): void {
+    this.setState({ cameraNotice: { key: this.noticeSeq++, title, message, action, stay: true } })
+  }
+
+  dismissCameraNotice(): void {
+    if (this.state.cameraNotice) this.setState({ cameraNotice: null })
+  }
+
   /** Dismiss the 3D mouse notice. */
   dismissMouse3dNotice(): void {
     if (this.state.mouse3dNotice) this.setState({ mouse3dNotice: null })
