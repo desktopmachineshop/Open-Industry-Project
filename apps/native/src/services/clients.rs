@@ -1,4 +1,5 @@
-//! PLC links by tag name (EtherNet/IP, ADS and OPC UA) and the OPC UA servers of the simulated PLCs.
+//! PLC links by tag name (EtherNet/IP, ADS and OPC UA), the OPC UA servers of the simulated PLCs and the camera on
+//! the network.
 //! The editor decides which tags travel and what they mean (src/editor/links/externalPlc.ts). These modules
 //! only make the calls of each protocol.
 //!
@@ -6,6 +7,7 @@
 //! a host, so a few controllers that don't answer would hold up every other request.
 mod ads;
 mod eip;
+mod gige;
 mod opcua;
 mod opcua_server;
 
@@ -82,6 +84,7 @@ pub(super) struct Clients {
     ads: Links<ads::Link>,
     opcua: Links<opcua::Link>,
     servers: Links<opcua_server::Server>,
+    gige: Links<gige::Camera>,
 }
 
 impl Clients {
@@ -91,6 +94,7 @@ impl Clients {
             scope.spawn(|| self.ads.clear());
             scope.spawn(|| self.opcua.clear());
             scope.spawn(|| self.servers.clear());
+            scope.spawn(|| self.gige.clear());
         });
     }
 }
@@ -154,7 +158,12 @@ impl Page {
         let (call, options) = (data["call"].as_str().unwrap_or("").to_string(), data["options"].clone());
         let answer = data["n"].clone();
         let link = options.get("link").map_or(Some(0), Value::as_u64);
-        let last = if op == "opcuaServer" { BROWSE_LINK - 1 } else { BROWSE_LINK };
+        // One device has the port of the protocol, so there is one camera.
+        let last = match op {
+            "opcuaServer" => BROWSE_LINK - 1,
+            "gige" => 0,
+            _ => BROWSE_LINK,
+        };
         let Some(link) = link.filter(|n| *n <= last) else {
             self.emit("answer", json!({"n":answer,"value":error("not a link number (0-31)")}));
             return Value::Null;
@@ -176,6 +185,7 @@ impl Page {
             "eip" => take!(eip),
             "ads" => take!(ads),
             "opcua" => take!(opcua),
+            "gige" => take!(gige),
             _ => take!(servers),
         }
         let run = {
@@ -188,6 +198,7 @@ impl Page {
                         ("eip", _) => page.eip_call(&call, link, generation, &options),
                         ("ads", _) => page.ads_call(&call, link, generation, &options),
                         ("opcua", _) => page.opcua_call(&call, link, generation, &options),
+                        ("gige", _) => page.gige_call(&call, link, generation, &options),
                         _ => page.opcua_server_call(&call, link, generation, &options),
                     }
                 }))

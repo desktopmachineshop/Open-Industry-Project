@@ -39,12 +39,17 @@ pub(crate) struct Services {
     hub: Arc<Hub>,
 }
 
+/// The largest request of the editor, which is a picture of 4096 x 3072 pixels.
+const MAX_BODY: usize = 48 << 20;
+
 struct Page {
     key: String,
     open: AtomicBool,
     events: mpsc::SyncSender<Value>,
     next: &'static AtomicU64,
     calls: Mutex<HashMap<u64, mpsc::SyncSender<Value>>>,
+    /// the pixels of the last reply that had any
+    picture: Mutex<Vec<u8>>,
     hub: Arc<Hub>,
     agent: Mutex<mcp::Agent>,
     live: Mutex<live::Link>,
@@ -60,7 +65,13 @@ impl Services {
         }
     }
     pub fn serve(&self, mut req: Request) {
-        let Some(body) = body(&mut req, 48 << 20) else {
+        // A picture comes as it is, with its reply in a header. As base64 in JSON it takes several times as long.
+        let head = req.header("X-OIP-Reply").and_then(|h| serde_json::from_str::<Value>(h).ok());
+        let (head, picture) = match head {
+            Some(head) => (Some(head), req.body(MAX_BODY)),
+            None => (body(&mut req, MAX_BODY), None),
+        };
+        let Some(body) = head else {
             return respond(req, 400, json!({"error":"Invalid native request"}));
         };
         let key = body["page"].as_str().unwrap_or("");
@@ -122,6 +133,9 @@ impl Services {
                     .as_u64()
                     .and_then(|n| page.calls.lock().unwrap().remove(&n))
                 {
+                    if let Some(picture) = picture {
+                        *page.picture.lock().unwrap() = picture;
+                    }
                     let _ = tx.send(data["value"].clone());
                 }
                 Value::Null
@@ -135,7 +149,7 @@ impl Services {
                 None => json!({"error":"Invalid link","id":0}),
             },
             "write" | "drop" | "disconnect" | "pollTags" => page.plc_command(op, data),
-            "eip" | "ads" | "opcua" | "opcuaServer" => page.client_command(op, data),
+            "eip" | "ads" | "opcua" | "opcuaServer" | "gige" => page.client_command(op, data),
             _ => return respond(req, 400, json!({"error":"Unknown native operation"})),
         };
         respond(req, 200, result);
@@ -161,6 +175,7 @@ impl Page {
             events: tx,
             next: &NEXT_ID,
             calls: Mutex::default(),
+            picture: Mutex::default(),
             hub,
             agent: Mutex::default(),
             live: Mutex::default(),

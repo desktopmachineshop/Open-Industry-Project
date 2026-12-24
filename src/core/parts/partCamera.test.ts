@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { cameraId, focalPx, resolveCamera } from './partCamera'
+import { applySensor, cameraId, focalPx, resolveCamera, sensorCurve } from './partCamera'
 import { validatePartPackage } from './partValidate'
 
 // A rig link's camera (partPackage.ts RigLink.camera): what loads, and the picture it takes at a part's params.
 
 const cam = { fovDeg: 60, width: 640, height: 480, fps: 15 }
+const sensor = { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8', trigger: false } as const
 const rig = (camera: unknown, params: object = {}): object => ({
   id: 'acme.camera',
   name: 'Camera',
@@ -30,8 +31,8 @@ describe('a camera link', () => {
 
   it('takes a param over the declared value, clamped to the limits, and whole pixels', () => {
     const c = { ...cam, fovParam: 'fov', widthParam: 'w', fpsParam: 'rate' }
-    expect(resolveCamera(c, {})).toEqual({ fovDeg: 60, width: 640, height: 480, fps: 15, near: 0.05, far: 50, depth: false, noise: 0 })
-    expect(resolveCamera(c, { fov: 30, w: 336.4, rate: 500 })).toEqual({ fovDeg: 30, width: 336, height: 480, fps: 60, near: 0.05, far: 50, depth: false, noise: 0 })
+    expect(resolveCamera(c, {})).toEqual({ fovDeg: 60, width: 640, height: 480, fps: 15, near: 0.05, far: 50, depth: false, noise: 0, sensor })
+    expect(resolveCamera(c, { fov: 30, w: 336.4, rate: 500 })).toEqual({ fovDeg: 30, width: 336, height: 480, fps: 60, near: 0.05, far: 50, depth: false, noise: 0, sensor })
     expect(resolveCamera(c, { fov: 'wide', w: Number.NaN })).toMatchObject({ fovDeg: 60, width: 640 })
   })
 
@@ -47,6 +48,36 @@ describe('a camera link', () => {
     const c = { ...cam, depthParam: 'tof', noiseParam: 'grain' }
     expect(resolveCamera(c, { tof: true, grain: 1 })).toMatchObject({ depth: true, noise: 0.1 })
     expect(resolveCamera({ ...c, depth: true, noise: 0.005 }, { tof: false, grain: 'x' })).toMatchObject({ depth: false, noise: 0.005 })
+  })
+
+  it('resolves and validates the sensor settings', () => {
+    expect(fields({ ...cam, exposureUs: 500, gainDb: 6, blackLevel: 1, gamma: 0.5, reverseX: true, pixelFormat: 'RGB8', trigger: true })).toEqual([])
+    expect(fields({ ...cam, exposureUs: 0, gamma: 9, reverseY: 1, pixelFormat: 'YUV', gainParam: '' })).toEqual(
+      ['exposureUs', 'gamma', 'reverseY', 'pixelFormat', 'gainParam'].map((k) => `geometry.links[0].camera.${k}`),
+    )
+    const c = { ...cam, exposureParam: 'exp', pixelFormatParam: 'fmt', triggerParam: 'trig', pixelFormat: 'BGR8' as const }
+    expect(resolveCamera(c, { exp: 5e6, fmt: 'Mono12', trig: true }).sensor).toEqual({ ...sensor, exposureUs: 1_000_000, pixelFormat: 'Mono12', trigger: true })
+    expect(resolveCamera(c, { fmt: 'other' }).sensor.pixelFormat).toBe('BGR8')
+  })
+
+  it('scales light by exposure and gain, and leaves the picture alone at the neutral settings', () => {
+    expect(sensorCurve(sensor)).toBeNull()
+    const linear = (v: number): number => ((v / 255 + 0.055) / 1.055) ** 2.4
+    const twice = sensorCurve({ ...sensor, exposureUs: 20_000 })!
+    expect(linear(twice[100]!) / linear(100)).toBeCloseTo(2, 1)
+    expect(sensorCurve({ ...sensor, gainDb: 6.0206 })).toEqual(twice)
+    expect(twice[255]).toBe(255)
+  })
+
+  it('mirrors whole pixels', () => {
+    const picture = (): Uint8Array => Uint8Array.from([1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255, 4, 0, 0, 255, 5, 0, 0, 255, 6, 0, 0, 255])
+    const red = (p: Uint8Array): number[] => [...p].filter((_, i) => i % 4 === 0)
+    const x = picture()
+    applySensor(x, 2, 3, { ...sensor, reverseX: true })
+    expect(red(x)).toEqual([2, 1, 4, 3, 6, 5])
+    const y = picture()
+    applySensor(y, 2, 3, { ...sensor, reverseY: true })
+    expect(red(y)).toEqual([5, 6, 3, 4, 1, 2])
   })
 
   it('computes pinhole focal length in pixels from vertical fov and height', () => {

@@ -57,6 +57,67 @@ oip VisionCamera {
     group: "Camera",
     desc: "Output view-axis distance in whole millimetres as a 16-bit greyscale PNG, with 1 mm per metre of relative noise."
   };
+  param pixelFormat: enum = "Mono8" {
+    label: "Pixel format",
+    group: "Sensor",
+    desc: "How a GigE Vision client is sent each pixel, until it chooses another format. A depth camera sends millimetres as Mono16.",
+    options: [
+      { value: "Mono8", label: "Mono8" },
+      { value: "Mono10", label: "Mono10" },
+      { value: "Mono12", label: "Mono12" },
+      { value: "Mono16", label: "Mono16" },
+      { value: "BayerRG8", label: "BayerRG8" },
+      { value: "RGB8", label: "RGB8" },
+      { value: "BGR8", label: "BGR8" }
+    ]
+  };
+  param exposureUs: number = 10000 {
+    min: 10,
+    max: 1000000,
+    step: 10,
+    label: "Exposure (µs)",
+    group: "Sensor",
+    desc: "How long the sensor collects light, in microseconds. 10000 is as bright as the 3D view. Over a GigE Vision link a long exposure also limits the frame rate. Moving objects are not blurred."
+  };
+  param gainDb: number = 0 {
+    min: 0,
+    max: 48,
+    step: 0.1,
+    label: "Gain (dB)",
+    group: "Sensor",
+    desc: "Amplifies the picture. 6 dB is twice the light."
+  };
+  param blackLevel: number = 0 {
+    min: 0,
+    max: 25,
+    step: 0.1,
+    label: "Black level (%)",
+    group: "Sensor",
+    desc: "Brightness added to every pixel, in percent of white."
+  };
+  param gamma: number = 1 {
+    min: 0.1,
+    max: 4,
+    step: 0.05,
+    label: "Gamma",
+    group: "Sensor",
+    desc: "The exponent applied to the values of the picture. Below 1 lifts dark areas."
+  };
+  param reverseX: bool = false {
+    label: "Mirror horizontally",
+    group: "Sensor",
+    desc: "Swap left and right, as for a camera that looks through a mirror."
+  };
+  param reverseY: bool = false {
+    label: "Mirror vertically",
+    group: "Sensor",
+    desc: "Swap top and bottom."
+  };
+  param trigger: bool = false {
+    label: "Wait for trigger",
+    group: "Sensor",
+    desc: "A GigE Vision client receives a picture only after it sends a software trigger, until it turns the trigger mode off."
+  };
 
   controller camera;
 }

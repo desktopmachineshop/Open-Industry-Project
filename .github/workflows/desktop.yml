@@ -87,6 +87,7 @@ jobs:
         shell: bash
         run: |
           cargo test --manifest-path engine/world/Cargo.toml --locked --release
+          cargo test --manifest-path engine/gige/Cargo.toml --locked --release
           cargo test --manifest-path apps/native/Cargo.toml --locked --release -p oip-native
           node --test apps/native/services.test.mjs e2e/probes/native-timing.test.mjs apps/native/headless/worker.test.mjs apps/native/headless/plc.test.mjs apps/native/headless/contact-scene.test.mjs apps/native/headless/guided.test.mjs apps/native/headless/machine-network.test.mjs apps/native/headless/branch-apply.test.mjs apps/native/headless/program.test.mjs apps/native/headless/module.test.mjs
           node scripts/native-catalog.mjs
@@ -188,6 +189,7 @@ jobs:
       - name: Run native Rust and headless tests
         run: |
           cargo test --manifest-path engine/world/Cargo.toml --locked --release
+          cargo test --manifest-path engine/gige/Cargo.toml --locked --release
           cargo test --manifest-path apps/native/Cargo.toml --locked --release -p oip-native
           node --test apps/native/services.test.mjs e2e/probes/native-timing.test.mjs apps/native/headless/worker.test.mjs apps/native/headless/plc.test.mjs apps/native/headless/contact-scene.test.mjs apps/native/headless/guided.test.mjs apps/native/headless/machine-network.test.mjs apps/native/headless/branch-apply.test.mjs apps/native/headless/program.test.mjs apps/native/headless/module.test.mjs
           node scripts/native-catalog.mjs
@@ -254,6 +256,7 @@ jobs:
       - name: Run native Rust and headless tests
         run: |
           cargo test --manifest-path engine/world/Cargo.toml --locked --release
+          cargo test --manifest-path engine/gige/Cargo.toml --locked --release
           cargo test --manifest-path apps/native/Cargo.toml --locked --release -p oip-native
           node --test apps/native/services.test.mjs e2e/probes/native-timing.test.mjs apps/native/headless/worker.test.mjs apps/native/headless/plc.test.mjs apps/native/headless/contact-scene.test.mjs apps/native/headless/guided.test.mjs apps/native/headless/machine-network.test.mjs apps/native/headless/branch-apply.test.mjs apps/native/headless/program.test.mjs apps/native/headless/module.test.mjs
           node scripts/native-catalog.mjs

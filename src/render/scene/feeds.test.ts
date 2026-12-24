@@ -40,6 +40,7 @@ describe('Feeds', () => {
     expect(feeds.list()).toEqual([{
       id: 'cam1/eye', partId: 'cam1', link: 'eye',
       fovDeg: 60, width: 640, height: 480, fps: 15, near: 0.05, far: 25, depth: false, noise: 0.001,
+      sensor: { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8', trigger: false },
     }])
 
     const colorFrame = await feeds.capture('cam1/eye')

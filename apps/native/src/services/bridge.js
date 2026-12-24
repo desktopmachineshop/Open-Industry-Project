@@ -26,7 +26,7 @@
   const negativeZero = JSON.rawJSON('-0.0')
   const pollValue = (_key, value) => Object.is(value, -0) ? negativeZero : value
   // Services of apps/native/src/services/clients.rs. Each answers a call with an event, since a PLC can take seconds.
-  const clients = new Set(['eip', 'ads', 'opcua', 'opcuaServer'])
+  const clients = new Set(['eip', 'ads', 'opcua', 'opcuaServer', 'gige'])
   const post = async (op, data, session = page) => {
     const result = await fetch(endpoint, {
       method: 'POST', mode: 'same-origin', redirect: 'error', keepalive: op === 'close',
@@ -225,7 +225,7 @@
   // The calls of one link arrive in order. An answer does not hold up the next call.
   const client = (op, call) => opts => {
     const options = { ...opts, link: opts?.link ?? 0 }
-    if (!ready && call !== 'open') return Promise.resolve({ error: 'not connected' })
+    if (!ready && call !== 'open' && call !== 'adapters') return Promise.resolve({ error: 'not connected' })
     ensureSession()
     const n = ++calls
     const { promise, resolve } = Promise.withResolvers()
@@ -269,6 +269,20 @@
     // A client's write of an array is one event with every element.
     onWrite: fn => on('opcua-write')(({ writes, link }) => { for (const write of writes) fn({ ...write, link }) }),
     onClients: on('opcua-clients'), onStopped: on('opcua-stopped'),
+  }
+  window.oipGige = {
+    adapters: client('gige', 'adapters'), open: client('gige', 'open'), settings: client('gige', 'settings'),
+    status: client('gige', 'status'), close: closing(client('gige', 'close')),
+    // `draw` answers with a picture, or rejects with the reason that there is none.
+    onPicture: draw => on('picture')(({ n }) => {
+      draw().then(
+        ({ bytes, ...value }) => fetch(endpoint, {
+          method: 'POST', mode: 'same-origin', redirect: 'error', body: bytes,
+          headers: { 'X-OIP-Reply': JSON.stringify({ page, op: 'reply', data: { id: n, value } }) },
+        }),
+        e => request('reply', { id: n, value: { error: e instanceof Error ? e.message : String(e) } }),
+      ).catch(log)
+    }),
   }
   window.oipPlcIo = {
     listen: start('listen'), connect: start('connect'),

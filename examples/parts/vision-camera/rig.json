@@ -210,7 +210,15 @@
           "heightParam": "resY",
           "fpsParam": "fps",
           "depthParam": "depth",
-          "noise": 0.001
+          "noise": 0.001,
+          "exposureParam": "exposureUs",
+          "gainParam": "gainDb",
+          "blackLevelParam": "blackLevel",
+          "gammaParam": "gamma",
+          "reverseXParam": "reverseX",
+          "reverseYParam": "reverseY",
+          "triggerParam": "trigger",
+          "pixelFormatParam": "pixelFormat"
         }
       }
     ],

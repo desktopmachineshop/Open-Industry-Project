@@ -316,6 +316,8 @@ and their names appear in this repository. None of them are ours:
 - **Ignition** - a trademark of Inductive Automation, LLC.
 - **EtherNet/IP** - a trademark of ODVA, Inc.
 - **OPC UA** - a trademark of the OPC Foundation.
+- **GigE Vision** - a trademark of the Association for Advancing Automation (A3).
+- **GenICam** - a trademark of the European Machine Vision Association (EMVA).
 - **Modbus** - a trademark of Schneider Electric USA, Inc., licensed to the Modbus Organization.
 - **OpenPLC** - a project of Autonomy Logic.
 - **MATIEC, STruC++** - see the license sections above.

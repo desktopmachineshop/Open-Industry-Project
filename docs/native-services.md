@@ -50,6 +50,8 @@ projects. The benchmark page has no service API.
   Elsewhere the link says so when it starts.
 * **OPC UA server** publishes a simulated controller's variables to a SCADA or HMI. Starting it asks for
   approval. It listens on this computer only, unless the network setting is on.
+* **Network camera** puts one camera of the scene on the network of a chosen adapter, as a
+  [GigE Vision device](#network-camera). Starting it asks for approval. The protocol has no password.
 
 ### Desktop polling
 
@@ -110,6 +112,40 @@ without another prompt. An open link keeps the page running while the window is 
 * **OPC UA server** ([server](../apps/native/src/services/clients/opcua_server.rs)) is unsecured and anonymous
   too. While the program is stopped, reads return `BadOutOfService` and writes `BadInvalidState`. The status
   line lists a client once it has browsed, read or written.
+
+### Network camera
+
+**Settings > Connections > Network camera** makes one camera of the scene (a part with a
+[camera link](part-authoring-guide.md), such as the Vision Camera) a GigE Vision device for vision software.
+[engine/gige](../engine/gige) holds the device: discovery and control on UDP port 3956, the register map with its
+GenICam description, and the image stream. It is written for interoperability from public information, and is
+neither certified nor tested by the A3, which owns the GigE Vision standard.
+
+The [service](../apps/native/src/services/clients/gige.rs) asks the
+[editor](../src/editor/links/gigeCamera.ts) for a picture when one is due, and nothing is drawn while no client
+acquires. The device applies the exposure, gain, black level, gamma, mirroring and region, then packs the pixels.
+The Vision Camera's settings are where a client starts. While one controls the camera, its own values count, and a
+change in the Inspector waits until it lets go.
+
+| | |
+| --- | --- |
+| Pixel formats | Mono8, Mono10, Mono12, Mono16, BayerRG8, RGB8 and BGR8. Depth cameras: Mono16 or Coord3D_C16, in millimetres |
+| Size | 16 to 4096 pixels a side in the Inspector, at most 4096 x 3072. A client can choose a region |
+| Frame rate | 0.1 to 60 a second in real time. The exposure time and the speed of the computer limit it |
+| Exposure, gain | 10 to 1000000 µs, 0 to 48 dB. 10000 µs at 0 dB is as bright as the 3D view |
+| Trigger | software trigger only |
+| Clients | one at a time controls the camera and receives its pictures. A client may ask for a lost packet again |
+
+The scene is drawn with 8 bits a channel, so the 10, 12 and 16-bit formats have no more detail than that. A long
+exposure does not blur movement, and gain adds no noise. There is no lens distortion or depth of field.
+
+Vision software usually wants a network adapter of its own, often with its own driver, so run it on another
+computer, or connect two adapters of one computer with a cable. The firewall must let UDP 3956 in.
+Without the simulator, a moving pattern checks the network:
+
+```sh
+cargo run --release --manifest-path engine/gige/Cargo.toml --example test_pattern -- <address of the adapter>
+```
 
 ### Service sessions
 
@@ -192,6 +228,7 @@ versioned files available during rollout.
 node --test apps/native/services.test.mjs
 node scripts/lib/nativePlctag.mjs
 cargo test --release --manifest-path apps/native/Cargo.toml -p oip-native services::
+cargo test --release --manifest-path engine/gige/Cargo.toml
 ```
 
 The tests use simulated editor events and ephemeral loopback sockets. They

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import { liveLinkApi, onLiveLinkReveal, takeLiveLinkReveal, type LiveLinkState } from '../../links/liveLink'
+import { gigeApi, gigeCamera, type GigeAdapter, type GigeCameraSession } from '../../links/gigeCamera'
 import { agentDoorApi, onAgentDoorReveal, takeAgentDoorReveal, type AgentDoorState } from '../../agent/desktopAgent'
 import { defineMessages, t } from '../../../core/i18n'
 import { CopyButton, Group, Row, SM, Switch, useRevealRequest } from './shared'
@@ -34,6 +35,19 @@ const M = defineMessages('settings', {
   liveLoadHint: 'put a compiled program in the project, as PLC > Load Compiled Program does',
   liveLinkCouldNotStart: 'The live link could not start: {error}',
   liveLinkNotStarted: 'off this time: {error}. Turn it on to try again.',
+  gige: 'Network camera',
+  gigeOn: 'Put a camera of the scene on the network',
+  gigeOnHint: 'vision software finds it as a GigE Vision camera. Programs on that network can see its pictures without a password. The Inspector has its resolution, frame rate, exposure and other settings.',
+  gigeNoCameras: 'add a Vision Camera to the scene first',
+  gigeCamera: 'Camera',
+  gigeAdapter: 'Network adapter',
+  gigeAdapterHint: 'the one that is connected to the vision software',
+  gigeStatus: 'Status',
+  gigeWaiting: 'Waiting for vision software',
+  gigeConnected: 'Connected to {client}',
+  gigeStreaming: 'Sending to {client}: {frames} pictures',
+  gigeProblem: 'The last picture was not sent: {error}',
+  gigeStopped: 'The camera is off: {error}',
   agentConnections: 'Agent connections',
   allowAgents: 'Allow AI agents to connect',
   allowAgentsHint: 'lets an AI agent on this computer edit and run the open project. Any program on this computer can connect while it is on.',
@@ -48,7 +62,7 @@ const LIVE_KIND_TAG = { write: M.liveTagWrite, force: M.liveTagForce, control: M
 
 /** Whether this shell offers either connection. The browser offers neither, so it shows no Connections category. */
 export function hasConnections(): boolean {
-  return agentDoorApi() !== null || liveLinkApi() !== null
+  return agentDoorApi() !== null || liveLinkApi() !== null || gigeApi() !== null
 }
 
 /**
@@ -216,11 +230,83 @@ function LiveLinkGroup(): ReactElement | null {
   )
 }
 
+/** One camera of the scene as a GigE Vision device (docs/native-services.md, "Network camera"). Desktop only. The shell
+ *  asks the person before it opens the port. */
+function NetworkCameraGroup({ session }: { session: GigeCameraSession }): ReactElement {
+  const state = useSyncExternalStore(session.subscribe, session.state)
+  const [cameras] = useState(() => session.cameras())
+  const [adapters, setAdapters] = useState<GigeAdapter[]>([])
+  const [failed, setFailed] = useState('')
+  const [camera, setCamera] = useState(state.camera || (cameras[0]?.id ?? ''))
+  const [adapter, setAdapter] = useState(state.adapter)
+  useEffect(() => {
+    let live = true
+    session
+      .adapters()
+      .then(({ adapters: found = [], error = '' }) => {
+        if (!live) return
+        setAdapters(found)
+        setFailed(error)
+        setAdapter((a) => (found.some((f) => f.ip === a) ? a : (found[0]?.ip ?? '')))
+      })
+      .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : String(e)))
+    return () => {
+      live = false
+    }
+  }, [session])
+  const off = state.phase === 'off'
+  const stopped = off ? state.error || failed : ''
+  const status = !state.client
+    ? t(M.gigeWaiting)
+    : state.streaming
+      ? t(M.gigeStreaming, { client: state.client, frames: state.frames })
+      : t(M.gigeConnected, { client: state.client })
+  return (
+    <Group title={t(M.gige)} testId="settings-gige">
+      <Row label={t(M.gigeOn)} hint={stopped ? t(M.gigeStopped, { error: stopped }) : t(cameras.length === 0 ? M.gigeNoCameras : M.gigeOnHint)}>
+        <Switch
+          testId="setting-gige"
+          checked={!off}
+          disabled={state.phase === 'opening' || (off && (!camera || !adapter))}
+          onChange={(on) => (on ? void session.start(camera, adapter) : session.stop())}
+        />
+      </Row>
+      <Row label={t(M.gigeCamera)}>
+        <select className="setting-select" data-testid="setting-gige-camera" value={camera} disabled={!off} onChange={(e) => setCamera(e.target.value)}>
+          {cameras.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label={t(M.gigeAdapter)} hint={t(M.gigeAdapterHint)}>
+        <select className="setting-select" data-testid="setting-gige-adapter" value={adapter} disabled={!off} onChange={(e) => setAdapter(e.target.value)}>
+          {adapters.map((a) => (
+            <option key={a.ip} value={a.ip}>
+              {`${a.name} (${a.ip})`}
+            </option>
+          ))}
+        </select>
+      </Row>
+      {state.phase === 'on' && (
+        <Row label={t(M.gigeStatus)} hint={state.error ? t(M.gigeProblem, { error: state.error }) : undefined}>
+          <span className="setting-path" data-testid="setting-gige-status">
+            {status}
+          </span>
+        </Row>
+      )}
+    </Group>
+  )
+}
+
 export function ConnectionsCategory(): ReactElement {
+  const camera = gigeCamera()
   return (
     <>
       <AgentConnectionsGroup />
       <LiveLinkGroup />
+      {camera && <NetworkCameraGroup session={camera} />}
     </>
   )
 }

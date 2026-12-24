@@ -2,7 +2,7 @@
 // one, encoded for the shell to send. The view draws the picture (render/api.ts); nothing is drawn
 // while no client asks.
 
-import { focalPx } from '../../core/parts/partCamera'
+import { applySensor, focalPx } from '../../core/parts/partCamera'
 import type { CameraFeedInfo, CameraFrame } from '../../render/api'
 
 export type CameraFormat = 'jpeg' | 'png'
@@ -56,6 +56,7 @@ export function liveCameras(feeds: { list(): CameraFeedInfo[]; capture(id: strin
         const { encodePng16 } = await import('./png16')
         return { fps, time: at, format: 'png', bytes: encodePng16(frame.mm, width, height) }
       }
+      applySensor(frame.rgba, width, height, frame.camera.sensor)
       return { fps, time: at, format, bytes: await encodeColor(frame.rgba, width, height, format, quality) }
     },
   }

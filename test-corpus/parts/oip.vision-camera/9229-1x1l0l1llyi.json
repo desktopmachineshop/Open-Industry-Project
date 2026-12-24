@@ -1,0 +1,449 @@
+{
+  "format": 7,
+  "id": "oip.vision-camera",
+  "name": "Vision Camera",
+  "params": {
+    "mountHeight": {
+      "default": 2,
+      "desc": "How high the lens is above the floor.",
+      "label": "Height (m)",
+      "max": 6,
+      "min": 0.5,
+      "step": 0.05,
+      "type": "number"
+    },
+    "reach": {
+      "default": 0.6,
+      "desc": "How far the arm holds the camera out from the mast. Rotate the part to aim the arm over the line.",
+      "label": "Reach (m)",
+      "max": 2,
+      "min": 0.2,
+      "step": 0.05,
+      "type": "number"
+    },
+    "tiltDeg": {
+      "default": 0,
+      "desc": "The camera looks straight down at 0. A positive tilt turns the view toward the mast.",
+      "label": "Tilt (°)",
+      "max": 60,
+      "min": -60,
+      "step": 1,
+      "type": "number"
+    },
+    "fovDeg": {
+      "default": 60,
+      "desc": "The vertical field of view.",
+      "group": "Camera",
+      "label": "Field of view (°)",
+      "max": 120,
+      "min": 5,
+      "step": 1,
+      "type": "number"
+    },
+    "resX": {
+      "default": 640,
+      "desc": "The width of each picture, in pixels.",
+      "group": "Camera",
+      "label": "Width (px)",
+      "max": 4096,
+      "min": 16,
+      "step": 1,
+      "type": "number"
+    },
+    "resY": {
+      "default": 480,
+      "desc": "The height of each picture, in pixels.",
+      "group": "Camera",
+      "label": "Height (px)",
+      "max": 4096,
+      "min": 16,
+      "step": 1,
+      "type": "number"
+    },
+    "fps": {
+      "default": 15,
+      "desc": "The most pictures a second a client of the live link is sent. Nothing is rendered while no client asks.",
+      "group": "Camera",
+      "label": "Frame rate (fps)",
+      "max": 60,
+      "min": 0.1,
+      "step": 0.1,
+      "type": "number"
+    },
+    "depth": {
+      "default": false,
+      "desc": "Output view-axis distance in whole millimetres as a 16-bit greyscale PNG, with 1 mm per metre of relative noise.",
+      "group": "Camera",
+      "label": "Depth camera",
+      "type": "boolean"
+    },
+    "pixelFormat": {
+      "default": "Mono8",
+      "desc": "How a GigE Vision client is sent each pixel, until it chooses another format. A depth camera sends millimetres as Mono16.",
+      "group": "Sensor",
+      "label": "Pixel format",
+      "options": [
+        {
+          "label": "Mono8",
+          "value": "Mono8"
+        },
+        {
+          "label": "Mono10",
+          "value": "Mono10"
+        },
+        {
+          "label": "Mono12",
+          "value": "Mono12"
+        },
+        {
+          "label": "Mono16",
+          "value": "Mono16"
+        },
+        {
+          "label": "BayerRG8",
+          "value": "BayerRG8"
+        },
+        {
+          "label": "RGB8",
+          "value": "RGB8"
+        },
+        {
+          "label": "BGR8",
+          "value": "BGR8"
+        }
+      ],
+      "type": "enum"
+    },
+    "exposureUs": {
+      "default": 10000,
+      "desc": "How long the sensor collects light, in microseconds. 10000 is as bright as the 3D view. Over a GigE Vision link a long exposure also limits the frame rate. Moving objects are not blurred.",
+      "group": "Sensor",
+      "label": "Exposure (µs)",
+      "max": 1000000,
+      "min": 10,
+      "step": 10,
+      "type": "number"
+    },
+    "gainDb": {
+      "default": 0,
+      "desc": "Amplifies the picture. 6 dB is twice the light.",
+      "group": "Sensor",
+      "label": "Gain (dB)",
+      "max": 48,
+      "min": 0,
+      "step": 0.1,
+      "type": "number"
+    },
+    "blackLevel": {
+      "default": 0,
+      "desc": "Brightness added to every pixel, in percent of white.",
+      "group": "Sensor",
+      "label": "Black level (%)",
+      "max": 25,
+      "min": 0,
+      "step": 0.1,
+      "type": "number"
+    },
+    "gamma": {
+      "default": 1,
+      "desc": "The exponent applied to the values of the picture. Below 1 lifts dark areas.",
+      "group": "Sensor",
+      "label": "Gamma",
+      "max": 4,
+      "min": 0.1,
+      "step": 0.05,
+      "type": "number"
+    },
+    "reverseX": {
+      "default": false,
+      "desc": "Swap left and right, as for a camera that looks through a mirror.",
+      "group": "Sensor",
+      "label": "Mirror horizontally",
+      "type": "boolean"
+    },
+    "reverseY": {
+      "default": false,
+      "desc": "Swap top and bottom.",
+      "group": "Sensor",
+      "label": "Mirror vertically",
+      "type": "boolean"
+    },
+    "trigger": {
+      "default": false,
+      "desc": "A GigE Vision client receives a picture only after it sends a software trigger, until it turns the trigger mode off.",
+      "group": "Sensor",
+      "label": "Wait for trigger",
+      "type": "boolean"
+    }
+  },
+  "behavior": "oip VisionCamera {\n  param mountHeight: number = 2 {\n    min: 0.5,\n    max: 6,\n    step: 0.05,\n    label: \"Height (m)\",\n    desc: \"How high the lens is above the floor.\"\n  };\n  param reach: number = 0.6 {\n    min: 0.2,\n    max: 2,\n    step: 0.05,\n    label: \"Reach (m)\",\n    desc: \"How far the arm holds the camera out from the mast. Rotate the part to aim the arm over the line.\"\n  };\n  param tiltDeg: number = 0 {\n    min: -60,\n    max: 60,\n    step: 1,\n    label: \"Tilt (°)\",\n    desc: \"The camera looks straight down at 0. A positive tilt turns the view toward the mast.\"\n  };\n  param fovDeg: number = 60 {\n    min: 5,\n    max: 120,\n    step: 1,\n    label: \"Field of view (°)\",\n    group: \"Camera\",\n    desc: \"The vertical field of view.\"\n  };\n  param resX: number = 640 {\n    min: 16,\n    max: 4096,\n    step: 1,\n    label: \"Width (px)\",\n    group: \"Camera\",\n    desc: \"The width of each picture, in pixels.\"\n  };\n  param resY: number = 480 {\n    min: 16,\n    max: 4096,\n    step: 1,\n    label: \"Height (px)\",\n    group: \"Camera\",\n    desc: \"The height of each picture, in pixels.\"\n  };\n  param fps: number = 15 {\n    min: 0.1,\n    max: 60,\n    step: 0.1,\n    label: \"Frame rate (fps)\",\n    group: \"Camera\",\n    desc: \"The most pictures a second a client of the live link is sent. Nothing is rendered while no client asks.\"\n  };\n  param depth: bool = false {\n    label: \"Depth camera\",\n    group: \"Camera\",\n    desc: \"Output view-axis distance in whole millimetres as a 16-bit greyscale PNG, with 1 mm per metre of relative noise.\"\n  };\n  param pixelFormat: enum = \"Mono8\" {\n    label: \"Pixel format\",\n    group: \"Sensor\",\n    desc: \"How a GigE Vision client is sent each pixel, until it chooses another format. A depth camera sends millimetres as Mono16.\",\n    options: [\n      { value: \"Mono8\", label: \"Mono8\" },\n      { value: \"Mono10\", label: \"Mono10\" },\n      { value: \"Mono12\", label: \"Mono12\" },\n      { value: \"Mono16\", label: \"Mono16\" },\n      { value: \"BayerRG8\", label: \"BayerRG8\" },\n      { value: \"RGB8\", label: \"RGB8\" },\n      { value: \"BGR8\", label: \"BGR8\" }\n    ]\n  };\n  param exposureUs: number = 10000 {\n    min: 10,\n    max: 1000000,\n    step: 10,\n    label: \"Exposure (µs)\",\n    group: \"Sensor\",\n    desc: \"How long the sensor collects light, in microseconds. 10000 is as bright as the 3D view. Over a GigE Vision link a long exposure also limits the frame rate. Moving objects are not blurred.\"\n  };\n  param gainDb: number = 0 {\n    min: 0,\n    max: 48,\n    step: 0.1,\n    label: \"Gain (dB)\",\n    group: \"Sensor\",\n    desc: \"Amplifies the picture. 6 dB is twice the light.\"\n  };\n  param blackLevel: number = 0 {\n    min: 0,\n    max: 25,\n    step: 0.1,\n    label: \"Black level (%)\",\n    group: \"Sensor\",\n    desc: \"Brightness added to every pixel, in percent of white.\"\n  };\n  param gamma: number = 1 {\n    min: 0.1,\n    max: 4,\n    step: 0.05,\n    label: \"Gamma\",\n    group: \"Sensor\",\n    desc: \"The exponent applied to the values of the picture. Below 1 lifts dark areas.\"\n  };\n  param reverseX: bool = false {\n    label: \"Mirror horizontally\",\n    group: \"Sensor\",\n    desc: \"Swap left and right, as for a camera that looks through a mirror.\"\n  };\n  param reverseY: bool = false {\n    label: \"Mirror vertically\",\n    group: \"Sensor\",\n    desc: \"Swap top and bottom.\"\n  };\n  param trigger: bool = false {\n    label: \"Wait for trigger\",\n    group: \"Sensor\",\n    desc: \"A GigE Vision client receives a picture only after it sends a software trigger, until it turns the trigger mode off.\"\n  };\n\n  controller camera;\n}\n",
+  "geometry": {
+    "kind": "rig",
+    "links": [
+      {
+        "name": "base",
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.4,
+            0.02,
+            0.4
+          ]
+        },
+        "offset": [
+          0,
+          0.01,
+          0
+        ],
+        "color": [
+          0.18,
+          0.18,
+          0.19
+        ]
+      },
+      {
+        "name": "mast",
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.06,
+            2.125,
+            0.06
+          ],
+          "sizeParams": [
+            {
+              "axis": 1,
+              "param": "mountHeight",
+              "scale": 1,
+              "add": 0.125
+            }
+          ]
+        },
+        "offset": [
+          0,
+          1.0625,
+          0
+        ],
+        "offsetParams": [
+          {
+            "axis": 1,
+            "param": "mountHeight",
+            "scale": 0.5,
+            "add": 0.0625
+          }
+        ],
+        "color": [
+          0.18,
+          0.18,
+          0.19
+        ]
+      },
+      {
+        "name": "arm",
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.05,
+            0.05,
+            0.63
+          ],
+          "sizeParams": [
+            {
+              "axis": 2,
+              "param": "reach",
+              "add": 0.03
+            }
+          ]
+        },
+        "offset": [
+          0,
+          2.125,
+          0.315
+        ],
+        "offsetParams": [
+          {
+            "axis": 1,
+            "param": "mountHeight",
+            "scale": 1,
+            "add": 0.125
+          },
+          {
+            "axis": 2,
+            "param": "reach",
+            "scale": 0.5,
+            "add": 0.015
+          }
+        ],
+        "color": [
+          0.18,
+          0.18,
+          0.19
+        ]
+      },
+      {
+        "name": "head",
+        "shape": {
+          "kind": "frame"
+        },
+        "offset": [
+          0,
+          2,
+          0.6
+        ],
+        "offsetParams": [
+          {
+            "axis": 1,
+            "param": "mountHeight",
+            "scale": 1,
+            "add": 0
+          },
+          {
+            "axis": 2,
+            "param": "reach"
+          }
+        ]
+      },
+      {
+        "name": "gimbal",
+        "parent": "head",
+        "shape": {
+          "kind": "frame"
+        },
+        "offset": [
+          0,
+          0.065,
+          0
+        ]
+      },
+      {
+        "name": "body",
+        "parent": "gimbal",
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.07,
+            0.07,
+            0.11
+          ]
+        },
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "color": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      },
+      {
+        "name": "lens",
+        "parent": "gimbal",
+        "shape": {
+          "kind": "cylinder",
+          "radius": 0.022,
+          "height": 0.03
+        },
+        "offset": [
+          0,
+          -0.05,
+          0
+        ],
+        "color": [
+          0.02,
+          0.02,
+          0.02
+        ],
+        "collision": "none"
+      },
+      {
+        "name": "eye",
+        "parent": "gimbal",
+        "shape": {
+          "kind": "frame"
+        },
+        "offset": [
+          0,
+          -0.065,
+          0
+        ],
+        "rotation": [
+          1.57079633,
+          0,
+          0
+        ],
+        "camera": {
+          "fovDeg": 60,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "near": 0.05,
+          "far": 50,
+          "fovParam": "fovDeg",
+          "widthParam": "resX",
+          "heightParam": "resY",
+          "fpsParam": "fps",
+          "depthParam": "depth",
+          "noise": 0.001,
+          "exposureParam": "exposureUs",
+          "gainParam": "gainDb",
+          "blackLevelParam": "blackLevel",
+          "gammaParam": "gamma",
+          "reverseXParam": "reverseX",
+          "reverseYParam": "reverseY",
+          "triggerParam": "trigger",
+          "pixelFormatParam": "pixelFormat"
+        }
+      }
+    ],
+    "joints": [
+      {
+        "name": "tilt",
+        "link": "gimbal",
+        "type": "revolute",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "min": -1.04719755,
+        "max": 1.04719755,
+        "rest": {
+          "param": "tiltDeg",
+          "scale": 0.01745329
+        }
+      }
+    ],
+    "bounds": {
+      "length": 0.4,
+      "width": 0.855,
+      "centerZ": 0.2275,
+      "top": 2.15,
+      "params": [
+        {
+          "field": "width",
+          "param": "reach",
+          "add": 0.255
+        },
+        {
+          "field": "centerZ",
+          "param": "reach",
+          "scale": 0.5,
+          "add": -0.0725
+        },
+        {
+          "field": "top",
+          "param": "mountHeight",
+          "add": 0.15
+        }
+      ]
+    }
+  },
+  "category": "Devices",
+  "materials": [],
+  "sdk": {
+    "level": 67,
+    "of": "v2:5988:21ij2nc0i12"
+  }
+}

@@ -24,6 +24,7 @@ oip-project = { path = "../../engine/project" }
 oip-modbus = { path = "../../engine/modbus" }
 oip-s7 = { path = "../../engine/s7" }
 oip-slmp = { path = "../../engine/slmp" }
+oip-gige = { path = "../../engine/gige" }
 bytemuck = "1.25"
 oip-renderer = { path = "../../engine/renderer", default-features = false }
 oip-motion = { path = "../../engine/motion", features = ["embedded"] }

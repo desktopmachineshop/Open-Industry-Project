@@ -124,6 +124,7 @@
           <li><a href="#script">4. Write the vision script</a></li>
           <li><a href="#run">5. Run the line</a></li>
           <li><a href="#rtsp">6. Send the pictures over RTSP</a></li>
+          <li><a href="#gige">7. Or use it as a GigE Vision camera</a></li>
           <li><a href="#next">Depth, timing and lost connections</a></li>
           <li><a href="#trouble">Troubleshooting</a></li>
         </ul>
@@ -325,6 +326,30 @@ subprocess.run([
           H.264 compression loses detail and adds delay. When your software can take single pictures over HTTP, use the
           <code>frame</code> request of step 4, with <code>?format=png</code> for a lossless one.
         </p>
+      </div>
+    </section>
+
+    <section class="section" id="gige">
+      <div class="wrap">
+        <h2>7. Or use it as a GigE Vision camera</h2>
+        <p>
+          Most industrial vision software takes pictures from GigE Vision cameras. The desktop app can put one camera
+          of the scene on the network as such a camera, so the software finds it, sets it and grabs from it itself.
+          It has its own switch and does not need the Live link.
+        </p>
+        <ol class="steps">
+          <li>Run the vision software on a second computer, connected by Ethernet. Many packages take over a network adapter with their own driver, and that adapter cannot also carry this app. Give both adapters addresses in the same subnet, such as 192.168.10.1 and 192.168.10.2.</li>
+          <li>Select the Vision Camera and set its resolution, frame rate, exposure, gain and pixel format in the Inspector.</li>
+          <li>Open <span class="ui">Settings &gt; Connections &gt; Network camera</span>, choose the camera and the adapter, turn it on and accept the question. Let the app through the firewall if the system asks.</li>
+          <li>Search for cameras in the vision software. It lists <b>Open Industry Project</b> with the name of the part. It reads the settings from the camera and can change them.</li>
+          <li>Start the acquisition. The settings page shows who is connected and how many pictures were sent.</li>
+        </ol>
+        <p>
+          <b>TwinCAT Vision</b> takes GigE Vision cameras. The adapter on its side needs the TwinCAT driver for real-time Ethernet.
+          <b>CODESYS</b> has no GigE Vision input that we know of: let a vision program take the pictures, as in step 4, and send the result over OPC UA.
+          We have tested the camera with open-source clients, not with these products.
+        </p>
+        <p>The <a href="https://github.com/Open-Industry-Project/Open-Industry-Project/blob/main/docs/native-services.md#network-camera" target="_blank" rel="noopener noreferrer">network camera reference</a> lists the formats, the ranges and what the picture leaves out.</p>
       </div>
     </section>
 

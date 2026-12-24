@@ -476,6 +476,7 @@ describe('what a client of the live link changes', () => {
     const cam = {
       id: 'p1/eye', partId: 'p1', link: 'eye',
       fovDeg: 60, width: 640, height: 480, fps: 15, near: 0.05, far: 50, depth: true, noise: 0.001,
+      sensor: { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8' as const, trigger: false },
     }
     const cams = liveCameras({
       list: () => [cam],

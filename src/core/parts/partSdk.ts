@@ -16,7 +16,7 @@ import { partFingerprint } from './partOrigin'
 import type { PartPackage } from './partPackage'
 
 /** The Part SDK level of this build. packages/part-sdk/package.json's version is `0.<level>.0`. */
-export const PART_SDK_LEVEL = 66
+export const PART_SDK_LEVEL = 67
 
 /** The level at which the JavaScript callback SDK was frozen. No new JavaScript part APIs are added after this. */
 export const JS_SDK_FROZEN_LEVEL = 63
