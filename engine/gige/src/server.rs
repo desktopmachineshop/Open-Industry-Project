@@ -780,26 +780,29 @@ mod tests {
         assert_eq!(c.block().unwrap(), 1);
     }
 
-    /// Each picture takes three times as long as there is between two of them.
+    /// Each picture takes three times as long as there is between two of them. This counts the pictures and not the time,
+    /// since a busy computer can end each sleep late.
     #[test]
     fn slow_pictures_overlap_and_leave_in_order() {
+        static NOW: AtomicU32 = AtomicU32::new(0);
+        static MOST: AtomicU32 = AtomicU32::new(0);
         struct Slow(AtomicU32);
         impl Source for Slow {
             fn picture(&self, _: u32) -> Result<Picture, String> {
                 let n = self.0.fetch_add(1, Ordering::Relaxed);
+                MOST.fetch_max(NOW.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
                 // The later ones are sooner ready than the ones before them.
                 thread::sleep(Duration::from_millis([75, 60, 45][n as usize % 3]));
+                NOW.fetch_sub(1, Ordering::Relaxed);
                 Ok(Picture { width: 64, height: 64, pixels: Pixels::Rgba(vec![n as u8; 64 * 64 * 4]) })
             }
         }
         let c = Client::with(Slow(AtomicU32::new(0)), |s| s.fps = 40.0);
         c.write(reg::START, 1);
-        let began = Instant::now();
         for n in 1..=30 {
             assert_eq!(c.block().unwrap(), n);
         }
-        // One at a time would take 1.8 s.
-        assert!(began.elapsed() < Duration::from_millis(1300), "{:?}", began.elapsed());
+        assert_eq!(MOST.load(Ordering::Relaxed), 3);
     }
 
     #[test]
