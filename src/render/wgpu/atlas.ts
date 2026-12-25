@@ -3,7 +3,7 @@ import { shippedFetchUrl } from '../../core/shippedAssets'
 import { renderQuality } from '../quality'
 import { beginAssetLoad, isSpeculativeWarm, noteSpeculativeFetch } from '../assetActivity'
 import { assetUrl, fetchAsset, SHEET_TILE_SIZE, type SheetTile, type Source, type Textures } from '../scene/assets'
-import { CARGO_BOX_TEXTURES, PALLET_TEXTURES } from '../scene/cargoTextures'
+import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, PRESENT_PAPERS, PRESENT_RELIEF } from '../scene/cargoTextures'
 import type { MapSize, TextureRef } from '../scene/surface'
 import { TexturePages } from '../scene/texturePages'
 import { CodePages } from './codePages'
@@ -26,6 +26,7 @@ function white(size: MapSize) {
 // of the image. Repeating finishes and generated labels use the base tier.
 const detail = new Set([
   ...Object.values(CARGO_BOX_TEXTURES), ...Object.values(PALLET_TEXTURES),
+  ...PRESENT_PAPERS, ...Object.values(PRESENT_RELIEF),
   ...['/models/AGV.glb', '/models/sixaxis/BaseColor.webp', '/models/sixaxis/ORM.webp',
     '/models/gantry/Standard_BaseColor.webp', '/models/gantry/Standard_ORM.webp',
     '/models/gantry/Trim_BaseColor.webp', '/models/gantry/Trim_ORM.webp'].map(shippedFetchUrl),
