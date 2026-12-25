@@ -2,10 +2,12 @@
 
 The Vision Camera ([examples/parts/vision-camera](../examples/parts/vision-camera/)) reads QR labels on boxes and finds
 where the boxes are. It looks at the picture that the simulation draws from the camera's place, and it sets PLC tags.
-It takes no pictures from a real camera. A vision program outside the app can read the same pictures over the
-[live link](live-link.md#cameras).
+It takes no pictures from a real camera. A vision program outside the app can take the same pictures from the desktop app
+over [RTSP](live-link.md#rtsp) or [HTTP](live-link.md#cameras).
 
 ## Seeing what the camera sees
+
+![Boxes with QR labels on a belt under a Vision Camera, and the camera's picture in a window](vision-camera.webp)
 
 While a camera in the scene sets a tag, or is selected, a window in the viewport shows its live picture. Green outlines
 are the labels it read and amber ones are the boxes it found. The window also lists the labels in view, how many boxes

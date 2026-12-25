@@ -1,6 +1,7 @@
 //! Live Link v1. Tokens, per-client grants and subscriptions last for one editor session.
 use super::*;
 use std::collections::BTreeSet;
+use std::sync::Weak;
 
 const RIGHTS: [&str; 4] = ["write", "force", "control", "load"];
 const MAX_CHANGES: usize = 5_000;
@@ -13,6 +14,7 @@ const MAX_STREAM_BYTES: usize = 8 << 20;
 const MAX_FEEDS: usize = 4;
 const MAX_FEED_FPS: f64 = 60.0;
 const BOUNDARY: &str = "oipframe";
+const RTSP_PORT: u16 = 5191;
 /// How many requests wait for the same answer.
 const WAITING: usize = 4;
 const CORS: &[(&str, &str)] = &[
@@ -90,6 +92,8 @@ type Answer = Arc<OnceLock<Result<String, Refusal>>>;
 
 pub(super) struct Link {
     listener: Option<Listener>,
+    /// Absent while its port is in use by another program.
+    rtsp: Option<rtsp::Server>,
     token: String,
     allowed: Value,
     clients: HashMap<String, Value>,
@@ -107,6 +111,7 @@ impl Default for Link {
     fn default() -> Self {
         Self {
             listener: None,
+            rtsp: None,
             token: String::new(),
             allowed: permissions(),
             clients: HashMap::new(),
@@ -146,7 +151,8 @@ impl Link {
                 json!({"name":client["name"],"origin":client["origin"]})
             })
             .collect();
-        json!({"enabled":self.listener.is_some(),"url":"http://127.0.0.1:5190","token":self.token,"allowed":self.allowed,
+        let rtsp = self.rtsp.as_ref().map(|s| format!("rtsp://127.0.0.1:{}", s.port()));
+        json!({"enabled":self.listener.is_some(),"url":"http://127.0.0.1:5190","rtsp":rtsp,"token":self.token,"allowed":self.allowed,
             "clients":self.clients.values().collect::<Vec<_>>(),"refused":self.refused,"connected":connected})
     }
 
@@ -296,6 +302,7 @@ impl Page {
                     {
                         Ok((listener, key)) => {
                             link.token = key;
+                            link.rtsp = rtsp::Server::start(RTSP_PORT, Cameras::new(self, &listener.grant)).ok();
                             link.listener = Some(listener);
                         }
                         Err(e) => error = e,
@@ -689,14 +696,101 @@ fn ask_frame(page: &Page, camera: &str, opts: &FrameOptions) -> Result<CameraFra
     Ok(CameraFrame { bytes, format, time, fps })
 }
 
+/// A stream of pictures that counts towards the limit. It ends when its client loses access.
+struct Feed {
+    page: Arc<Page>,
+    grant: Arc<AtomicBool>,
+    id: u64,
+    _follower: Follower,
+}
+
+impl Feed {
+    fn open(page: &Arc<Page>, grant: &Arc<AtomicBool>, who: String) -> Result<Self, Refusal> {
+        let id = page.next.fetch_add(1, Ordering::Relaxed);
+        let mut link = page.live.lock().unwrap();
+        if !grant.load(Ordering::Acquire) || link.rights(&who).is_none() {
+            return Err((401, "Token revoked"));
+        }
+        if link.feeds.len() >= MAX_FEEDS {
+            return Err((503, "Too many camera feeds"));
+        }
+        link.feeds.insert(id, who);
+        link.changed(page);
+        drop(link);
+        Ok(Self { page: page.clone(), grant: grant.clone(), id, _follower: Follower::new() })
+    }
+
+    fn allowed(&self) -> bool {
+        self.grant.load(Ordering::Acquire) && self.page.live.lock().unwrap().feeds.contains_key(&self.id)
+    }
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        let mut link = self.page.live.lock().unwrap();
+        if link.feeds.remove(&self.id).is_some() {
+            link.changed(&self.page);
+        }
+    }
+}
+
+/// The cameras as the RTSP server asks for them. The password is a token of the link.
+struct Cameras {
+    page: Weak<Page>,
+    grant: Arc<AtomicBool>,
+}
+
+impl Cameras {
+    fn new(page: &Arc<Page>, grant: &Arc<AtomicBool>) -> Self {
+        Self { page: Arc::downgrade(page), grant: grant.clone() }
+    }
+}
+
+fn rtsp_picture(page: &Page, camera: &str) -> Result<rtsp::Picture, rtsp::Refusal> {
+    let opts = FrameOptions { format: "jpeg", quality: 0.85, fps: None };
+    match ask_frame(page, camera, &opts) {
+        // a depth picture is not a JPEG
+        Ok(frame) if frame.format != "jpeg" => Err(rtsp::UNSUPPORTED),
+        Ok(frame) => Ok(rtsp::Picture { jpeg: frame.bytes, fps: frame.fps.min(MAX_FEED_FPS) }),
+        Err((404, _)) => Err(rtsp::NOT_FOUND),
+        Err(_) => Err(rtsp::UNAVAILABLE),
+    }
+}
+
+impl rtsp::Source for Cameras {
+    fn admits(&self, password: &str) -> bool {
+        self.grant.load(Ordering::Acquire)
+            && self.page.upgrade().is_some_and(|p| p.live.lock().unwrap().rights(password).is_some())
+    }
+
+    fn picture(&self, path: &str) -> Result<rtsp::Picture, rtsp::Refusal> {
+        rtsp_picture(&*self.page.upgrade().ok_or(rtsp::UNAVAILABLE)?, path)
+    }
+
+    fn play(&self, path: &str, password: &str) -> Result<Box<dyn rtsp::Pictures>, rtsp::Refusal> {
+        let page = self.page.upgrade().ok_or(rtsp::UNAVAILABLE)?;
+        let feed = Feed::open(&page, &self.grant, password.to_owned()).map_err(|(status, _)| match status {
+            503 => rtsp::BUSY,
+            _ => rtsp::UNAUTHORIZED,
+        })?;
+        Ok(Box::new((feed, path.to_owned())))
+    }
+}
+
+impl rtsp::Pictures for (Feed, String) {
+    fn next(&mut self) -> Option<rtsp::Picture> {
+        self.0.allowed().then(|| rtsp_picture(&self.0.page, &self.1).ok())?
+    }
+}
+
 fn serve_camera(
-    page: &Page,
+    page: &Arc<Page>,
     req: Request,
     who: String,
     camera: &str,
     mode: &str,
     opts: FrameOptions,
-    grant: &AtomicBool,
+    grant: &Arc<AtomicBool>,
 ) {
     if mode == "frame" {
         match ask_frame(page, camera, &opts) {
@@ -716,23 +810,14 @@ fn serve_camera(
         }
         return;
     }
-    let id = page.next.fetch_add(1, Ordering::Relaxed);
-    {
-        let mut link = page.live.lock().unwrap();
-        if !grant.load(Ordering::Acquire) || link.rights(&who).is_none() {
-            return fail(req, 401, "Token revoked");
-        }
-        if link.feeds.len() >= MAX_FEEDS {
-            return fail(req, 503, "Too many camera feeds");
-        }
-        link.feeds.insert(id, who);
-        link.changed(page);
-    }
-    let _follower = Follower::new();
+    let feed = match Feed::open(page, grant, who) {
+        Ok(feed) => feed,
+        Err((status, why)) => return fail(req, status, why),
+    };
     let mut req = Some(req);
     let mut out: Option<Stream> = None;
     let boundary_mime = format!("multipart/x-mixed-replace; boundary={BOUNDARY}");
-    while grant.load(Ordering::Acquire) && page.live.lock().unwrap().feeds.contains_key(&id) {
+    while feed.allowed() {
         let started = Instant::now();
         match ask_frame(page, camera, &opts) {
             Err((status, why)) => {
@@ -767,7 +852,7 @@ fn serve_camera(
                 let period = Duration::from_secs_f64(1.0 / rate);
                 let deadline = started + period;
                 while let Some(rem) = deadline.checked_duration_since(Instant::now()) {
-                    if !grant.load(Ordering::Acquire) || !page.live.lock().unwrap().feeds.contains_key(&id) {
+                    if !feed.allowed() {
                         break;
                     }
                     std::thread::sleep(rem.min(Duration::from_millis(50)));
@@ -777,10 +862,6 @@ fn serve_camera(
     }
     if let Some(mut out) = out {
         let _ = out.chunk(b"");
-    }
-    let mut link = page.live.lock().unwrap();
-    if link.feeds.remove(&id).is_some() {
-        link.changed(page);
     }
 }
 
@@ -1242,5 +1323,80 @@ mod tests {
         assert!(depth_feed.contains("--oipframe\r\nContent-Type: image/png"));
         page.close();
         let _ = worker.join();
+    }
+
+    #[test]
+    fn rtsp_takes_a_token_and_ends_when_it_is_revoked() {
+        use std::io::{Read, Write};
+        let (page, rx) = Page::new("test");
+        let port = {
+            let listener = Listener::start(&page, 0, serve).unwrap();
+            let mut link = page.live.lock().unwrap();
+            let server = rtsp::Server::start(0, Cameras::new(&page, &listener.grant)).unwrap();
+            let port = server.port();
+            link.rtsp = Some(server);
+            link.listener = Some(listener);
+            link.token = "tok".into();
+            assert_eq!(link.settings()["rtsp"], format!("rtsp://127.0.0.1:{port}"));
+            port
+        };
+        let responder = page.clone();
+        std::thread::spawn(move || {
+            while let Ok(ev) = rx.recv() {
+                if ev[0] != "ask" {
+                    continue;
+                }
+                assert_eq!(ev[1]["data"]["format"], "jpeg");
+                let answer = match ev[1]["data"]["camera"].as_str() {
+                    Some("cam 1/eye") => json!({"bytes":BASE64_STANDARD.encode(include_bytes!("rtsp/fixtures/own-codes.jpg")),"format":"jpeg","time":0,"fps":60}),
+                    Some("depth/eye") => json!({"bytes":"iVBORw==","format":"png","time":0,"fps":60}),
+                    _ => json!({"error":"no such camera"}),
+                };
+                if let Some(tx) = responder.calls.lock().unwrap().remove(&ev[1]["n"].as_u64().unwrap()) {
+                    let _ = tx.send(answer);
+                }
+            }
+        });
+        let connect = || {
+            let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            stream
+        };
+        let ask = |stream: &mut std::net::TcpStream, method: &str, camera: &str, token: &str| {
+            let password = BASE64_STANDARD.encode(format!("oip:{token}"));
+            let request = format!(
+                "{method} rtsp://127.0.0.1:{port}/{camera} RTSP/1.0\r\nCSeq: 1\r\nAuthorization: Basic {password}\r\nTransport: RTP/AVP/TCP;interleaved=0-1\r\n\r\n"
+            );
+            stream.write_all(request.as_bytes()).unwrap();
+            let mut chunk = [0; 2048];
+            let n = stream.read(&mut chunk).unwrap();
+            String::from_utf8_lossy(&chunk[..n]).into_owned()
+        };
+        let mut viewer = connect();
+        for (camera, token, status) in
+            [("cam%201/eye", "tok", 200), ("cam%201/eye", "other", 401), ("none/eye", "tok", 404), ("depth/eye", "tok", 415)]
+        {
+            let answer = ask(&mut viewer, "DESCRIBE", camera, token);
+            assert!(answer.starts_with(&format!("RTSP/1.0 {status} ")), "{camera} {token}: {answer}");
+        }
+        // RTSP and HTTP streams share one limit.
+        let mut viewers: Vec<_> = (0..=MAX_FEEDS).map(|_| connect()).collect();
+        let played: Vec<_> = viewers
+            .iter_mut()
+            .map(|v| {
+                assert!(ask(v, "SETUP", "cam%201/eye", "tok").starts_with("RTSP/1.0 200"));
+                ask(v, "PLAY", "cam%201/eye", "tok")[9..12].to_owned()
+            })
+            .collect();
+        assert_eq!(played, ["200", "200", "200", "200", "453"]);
+        assert_eq!(page.live.lock().unwrap().feeds.len(), MAX_FEEDS);
+        page.live_command("rotate", &Value::Null);
+        for mut viewer in viewers.drain(..MAX_FEEDS) {
+            // the server closes the connection, or drops it with data under way
+            let _ = viewer.read_to_end(&mut Vec::new()).inspect_err(|e| assert_ne!(e.kind(), std::io::ErrorKind::WouldBlock));
+        }
+        page.live_command("link", &json!(false));
+        assert!(page.live.lock().unwrap().rtsp.is_none());
+        page.close();
     }
 }

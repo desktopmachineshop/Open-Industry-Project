@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
+import { partDisplayName } from '../../../core/parts/partDisplayName'
+import { getPackage } from '../../../core/parts/partRegistry'
+import { cameraId, resolveCamera } from '../../../core/parts/partCamera'
+import type { PartInstance } from '../../../core/types'
+import { rtspAddress } from '../../links/liveCameras'
 import { liveLinkApi, onLiveLinkReveal, takeLiveLinkReveal, type LiveLinkState } from '../../links/liveLink'
 import { agentDoorApi, onAgentDoorReveal, takeAgentDoorReveal, type AgentDoorState } from '../../agent/desktopAgent'
 import { defineMessages, t } from '../../../core/i18n'
@@ -24,6 +29,10 @@ const M = defineMessages('settings', {
   liveLinkToken: 'Token',
   liveLinkTokenHint: 'whoever has it can watch, and change what the switches below allow. A new one disconnects them.',
   liveLinkNewToken: 'New token',
+  liveCamera: '{name} video',
+  liveCameraHint: 'an RTSP address for vision software on this computer. It holds the token.',
+  liveCameras: 'Camera video',
+  liveCamerasOff: 'not sent over RTSP, because another program uses port 5191',
   liveWrite: 'Let them change values',
   liveWriteHint: 'one write, as in the Watch panel',
   liveForce: 'Let them force values',
@@ -111,9 +120,20 @@ function AgentConnectionsGroup(): ReactElement | null {
   )
 }
 
+/** The cameras of the scene that take colour pictures. RTSP carries no depth pictures. */
+function colorCameras(parts: readonly PartInstance[]): { id: string; name: string }[] {
+  return parts.flatMap((p) => {
+    const rig = p.type === 'part' ? getPackage(p.packageId)?.geometry : undefined
+    if (p.type !== 'part' || rig?.kind !== 'rig') return []
+    const name = partDisplayName(p, parts)
+    const eyes = rig.links.filter((l) => l.camera && !resolveCamera(l.camera, p.params).depth)
+    return eyes.map((l) => ({ id: cameraId(p.id, l.name), name: eyes.length > 1 ? `${name} ${l.name}` : name }))
+  })
+}
+
 /** Whether another program on this computer may watch the running program (docs/live-link.md), and what to give it.
  *  Desktop only. As with agent connections, main owns the server and asks the person itself. */
-function LiveLinkGroup(): ReactElement | null {
+function LiveLinkGroup({ parts }: { parts: readonly PartInstance[] }): ReactElement | null {
   const [api] = useState(liveLinkApi)
   const [link, setLink] = useState<LiveLinkState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -198,6 +218,17 @@ function LiveLinkGroup(): ReactElement | null {
               </button>
             </span>
           </Row>
+          {link.rtsp === null && (
+            <Row label={t(M.liveCameras)} hint={t(M.liveCamerasOff)}>
+              <span className="setting-path">rtsp://127.0.0.1:5191</span>
+            </Row>
+          )}
+          {link.rtsp &&
+            colorCameras(parts).map(({ id, name }) => (
+              <Row key={id} label={t(M.liveCamera, { name })} hint={t(M.liveCameraHint)}>
+                <CopyButton text={rtspAddress(link.rtsp!, link.token, id)} testId={`setting-live-rtsp-${id}`} />
+              </Row>
+            ))}
           {(
             [
               ['write', M.liveWrite, M.liveWriteHint],
@@ -216,11 +247,11 @@ function LiveLinkGroup(): ReactElement | null {
   )
 }
 
-export function ConnectionsCategory(): ReactElement {
+export function ConnectionsCategory({ parts }: { parts: readonly PartInstance[] }): ReactElement {
   return (
     <>
       <AgentConnectionsGroup />
-      <LiveLinkGroup />
+      <LiveLinkGroup parts={parts} />
     </>
   )
 }
