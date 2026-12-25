@@ -18,6 +18,8 @@ on:
   push:
     branches:
       - main
+      # Temporary, to test the network cameras on Windows and macOS. It neither signs nor publishes.
+      - claude/gallant-fermat-otr1x4
     paths:
       - apps/native/**
       - e2e/_native-window.mjs
