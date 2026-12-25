@@ -51,6 +51,10 @@ function recognize(source: string) {
   return kind
 }
 
+const CAMERA_FLAGS = ['readTag', 'boxTag']
+const CAMERA_TEXTS = ['labelTag', 'boxLabelTag']
+const CAMERA_NUMBERS = ['codeTag', 'countTag', 'boxCountTag', 'pictureTag', 'boxXTag', 'boxYTag', 'boxAngleTag', 'boxLengthTag', 'boxWidthTag', 'boxHeightTag', 'ageTag']
+
 interface Kernel {
   memory: { buffer: ArrayBuffer }
   builtin_buffer(length: number): number
@@ -125,6 +129,10 @@ export function compileBuiltin(source: string, def: PartDefinition, seed: number
         data[0] = Number(ctx.params.tiltDeg)
         run(data)
         ctx.joints.tilt = data[1]!
+        // This host takes no pictures, so the tags stay as the Rust camera has them before its first one.
+        for (const key of CAMERA_FLAGS) if (ctx.params[key]) ctx.writeTag(ctx.params[key] as string, false)
+        for (const key of CAMERA_NUMBERS) if (ctx.params[key]) ctx.writeTag(ctx.params[key] as string, 0)
+        for (const key of CAMERA_TEXTS) if (ctx.params[key]) ctx.writeText(ctx.params[key] as string, '')
       } }
     }
   }
