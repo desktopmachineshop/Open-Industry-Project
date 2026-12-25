@@ -90,6 +90,7 @@ class WgpuView implements IRenderView {
   flashSnap(x: number, z: number, y = 0) { this.tools.flash([x, y, z]) }
   setFlowArrowsVisible(on: boolean) { this.session.arrows.show(on) }
   setGridVisible(on: boolean) { this.session.setGrid(on) }
+  setPresents(on: boolean) { this.session.factory.setPresents(on) }
   setDisplayUnits(units: DisplayUnits) { this.tools.units = units; this.tools.invalidate() }
 
   applyBoxFrame(frame: BoxFrame) {

@@ -1,3 +1,4 @@
+import type { Lens } from '../core/vision/lens'
 import type { BoxFrame, CargoKindName, CargoShapeRef } from '../core/frame'
 import type { PartInstance, SceneJSON } from '../core/types'
 import type { DisplayUnits } from '../core/units'
@@ -278,7 +279,7 @@ export interface CameraFeedInfo extends CameraSpec {
 
 /** One picture, rows top to bottom, with the camera that took it: 8-bit RGBA from a colour camera, or 16-bit
  *  view-axis distances in millimetres from a depth camera (0: no return). */
-export type CameraFrame =
+export type CameraPicture =
   | { camera: CameraFeedInfo; rgba: Uint8Array<ArrayBuffer> }
   | { camera: CameraFeedInfo; mm: Uint16Array<ArrayBuffer> }
 
@@ -286,6 +287,20 @@ export type CameraFrame =
 export interface PictureTicket {
   page: string
   n: number
+}
+
+/** A picture and where the lens was when it was taken. */
+export type CameraFrame = CameraPicture & { lens: Lens }
+
+/** The view's cameras. `depth` asks for distances or colour in place of what the camera's own setting says. */
+export interface CameraFeeds {
+  list(): CameraFeedInfo[]
+  /** where the lens is now, or null when there is no such camera */
+  lens(id: string): Lens | null
+  capture(id: string, depth?: boolean): Promise<CameraFrame | null>
+  /** Draw a picture for the desktop shell, which gets its pixels straight from the renderer. False when there is no
+   *  such camera. */
+  send(id: string, to: PictureTicket): Promise<boolean>
 }
 
 /** a live sim box hit by a pointer ray: its stable body id, owning part (if any), and live pose/size */
@@ -388,6 +403,8 @@ export interface IRenderView {
   setFlowArrowsVisible(visible: boolean): void
   /** show/hide the floor reference grid */
   setGridVisible(visible: boolean): void
+  /** draw the boxes as Christmas presents in place of cardboard */
+  setPresents(on: boolean): void
   /** the scene's Units: how the measure tool's read-out writes a length (metres, or feet and inches) */
   setDisplayUnits(units: DisplayUnits): void
 
@@ -716,12 +733,6 @@ export interface IRenderView {
 
   getStats(): RenderStats
   /** the parts' camera links: list them, and take a picture from one (cameraFeeds.ts, docs/live-link.md "Cameras") */
-  readonly cameraFeeds: {
-    list(): CameraFeedInfo[]
-    capture(id: string): Promise<CameraFrame | null>
-    /** Draw a picture for the desktop shell, which gets its pixels straight from the renderer. False when there is no
-     *  such camera. */
-    send(id: string, to: PictureTicket): Promise<boolean>
-  }
+  readonly cameraFeeds: CameraFeeds
   dispose(): void
 }

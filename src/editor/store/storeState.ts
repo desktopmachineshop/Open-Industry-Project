@@ -20,6 +20,7 @@ import {
   readGridSnap,
   readLiveSnap,
   readShowGrid,
+  readShowCameras,
   readShowNotes,
   readShowStats,
   readSpace,
@@ -235,6 +236,8 @@ export interface EditorState {
   /** draw the scene's annotation chips over the viewport (defaults ON - a placed note is content). Off is
    *  for when the notes are in the way of the thing they annotate, and for a clean presentation shot. */
   showNotes: boolean
+  /** show the Vision Cameras' window and what they see in the scene (components/CameraViews.tsx, defaults on) */
+  showCameras: boolean
   /** show the performance stats overlay (fps/ms/cargo/draws) in the viewport (defaults off) */
   showStats: boolean
   /** show the dim type subtitle on scene-tree rows (defaults on; off yields the width to part names) */
@@ -514,6 +517,7 @@ export function initialEditorState(scene: SceneJSON | undefined, stProgram: stri
     flowArrows: readFlowArrows(),
     showGrid: readShowGrid(),
     showNotes: readShowNotes(),
+    showCameras: readShowCameras(),
     showStats: readShowStats(),
     treeTypes: readTreeTypes(),
     trackball: readTrackball(),

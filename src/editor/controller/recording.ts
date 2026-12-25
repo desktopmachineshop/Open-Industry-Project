@@ -299,7 +299,7 @@ export class RunRecording {
       const poses = poseRows && !shared ? packPoses(frame, poseRows, patch) : undefined
       // FrameWireDecoder keeps immutable records by identity. Send removals explicitly.
       if (this.previous) {
-        for (const key of [...FRAME_RECORDS, 'partIds', 'shapes', 'shapeRefs', 'loads', 'dressings', 'deformations'] as const) {
+        for (const key of [...FRAME_RECORDS, 'partIds', 'shapes', 'shapeRefs', 'loads', 'labels', 'dressings', 'deformations'] as const) {
           if (frame[key] === this.previous[key]) delete patch[key]
           else if (frame[key] === undefined) patch[key] = undefined
         }

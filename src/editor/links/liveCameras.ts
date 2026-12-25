@@ -3,7 +3,7 @@
 // while no client asks.
 
 import { applySensor, focalPx } from '../../core/parts/partCamera'
-import type { CameraFeedInfo, CameraFrame } from '../../render/api'
+import type { CameraFeedInfo, CameraPicture } from '../../render/api'
 
 export type CameraFormat = 'jpeg' | 'png'
 
@@ -43,8 +43,12 @@ function withIntrinsics(c: CameraFeedInfo): LiveCameraInfo {
   return { ...c, fx: f, fy: f, cx: c.width / 2 - 0.5, cy: c.height / 2 - 0.5 }
 }
 
+/** The address of a camera's pictures for a program that takes RTSP, with the token as its password. */
+export const rtspAddress = (server: string, token: string, id: string): string =>
+  `${server.replace('://', `://oip:${token}@`)}/${id.split('/').map(encodeURIComponent).join('/')}`
+
 /** The cameras of the parts `feeds` draws. `time`: the simulated seconds now. Depth cameras always emit 16-bit PNG. */
-export function liveCameras(feeds: { list(): CameraFeedInfo[]; capture(id: string): Promise<CameraFrame | null> }, time: () => number): LiveCameras {
+export function liveCameras(feeds: { list(): CameraFeedInfo[]; capture(id: string): Promise<CameraPicture | null> }, time: () => number): LiveCameras {
   return {
     list: () => feeds.list().map(withIntrinsics),
     async frame(id, format, quality) {

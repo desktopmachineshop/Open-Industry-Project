@@ -195,6 +195,7 @@ mod panel;
 mod servo;
 mod transfer;
 use panel::Panel;
+pub use panel::Picture;
 use servo::{ServoDrive, Target};
 mod text_port;
 mod vehicle;
@@ -514,6 +515,13 @@ impl Device {
                 c.code == LAMP_BANK
                     || matches!(&c.op, Operation::Actuator(a) if !a.hand.name.is_empty())
             })
+    }
+
+    /// Take what a camera read in a picture. Another device ignores it.
+    pub(super) fn see(&mut self, picture: Picture, now: f64) {
+        if let Some(panel) = self.panel.as_deref_mut() {
+            panel.see(picture, now);
+        }
     }
 
     pub fn operate(&mut self) -> bool {

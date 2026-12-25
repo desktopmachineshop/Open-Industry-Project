@@ -21,6 +21,7 @@ export const GRIDSNAP_KEY = 'oip-web/gridsnap'
 export const FLOWARROWS_KEY = 'oip-web/flowarrows'
 export const SHOWGRID_KEY = 'oip-web/showgrid'
 export const SHOWNOTES_KEY = 'oip-web/shownotes'
+export const SHOWCAMERAS_KEY = 'oip-web/showcameras'
 export const SHOWSTATS_KEY = 'oip-web/showstats'
 export const TREETYPES_KEY = 'oip-web/tree-types'
 export const TRACKBALL_KEY = 'oip-web/trackball'
@@ -69,6 +70,16 @@ export function readShowGrid(): boolean {
     return localStorage.getItem(SHOWGRID_KEY) === 'true'
   } catch {
     return false
+  }
+}
+
+/** On unless turned off: a camera's picture is how a person sees that it works. */
+export function readShowCameras(): boolean {
+  if (typeof localStorage === 'undefined') return true
+  try {
+    return localStorage.getItem(SHOWCAMERAS_KEY) !== 'false'
+  } catch {
+    return true
   }
 }
 

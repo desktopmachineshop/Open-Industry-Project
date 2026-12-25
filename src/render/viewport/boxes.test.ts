@@ -4,9 +4,11 @@ import { CARGO_KIND_PALLET, type BoxFrame } from '../../core/frame'
 import { BodyPoses } from '../scene/bodyPoses'
 import { apply, fromTRS } from '../../core/geometry/affine'
 import { parcelRestPositions } from '../../core/parcelMesh'
+import { PACKAGE_FORMAT } from '../../core/parts/partPackage'
+import { registerPackage } from '../../core/parts/partRegistry'
 import { qApply, type Quat } from '../../core/rig/rigPose'
 import { cargoFrame as frame, partOf, recordPort, testFactory } from '../scene/fixture'
-import { CARGO_BOX_TEXTURES, PALLET_TEXTURES } from '../scene/cargoTextures'
+import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, PRESENT_PAPERS } from '../scene/cargoTextures'
 import { VERTEX_WORDS } from '../scene/mesh'
 import { Projection, poseOf } from '../scene/projection'
 import { Queries } from '../scene/queries'
@@ -70,6 +72,71 @@ it('keeps both carton prints in one batch and preserves each print on reordered 
   flush()
   expect(Array.from(first.ids, id => item(id).surface.light)).toEqual(offsets)
   dispose()
+})
+
+describe('presents', () => {
+  const white = (count: number) => {
+    const f = frame(count)
+    f.colors.fill(1)
+    return f
+  }
+  const wrapped = () => {
+    const f = testFactory()
+    f.factory.setPresents(true)
+    const { cargo } = f.factory
+    // In the order the scene lists them. A recoloured box is a new body, so the map's own order can differ.
+    const maps = () => [...cargo.bodies.values()].sort((a, b) => a.id - b.id).map(b => b.slots[0]!.item.surface.map)
+    return { ...f, cargo, maps }
+  }
+
+  it('draws cardboard until the view asks for presents, and again after', () => {
+    const f = testFactory()
+    const { cargo } = f.factory
+    f.factory.apply(white(16))
+    const maps = () => new Set([...cargo.bodies.values()].map(b => b.slots[0]!.item.surface.map))
+    const cardboard = f.layers.get(CARGO_BOX_TEXTURES.color)
+    expect(maps()).toEqual(new Set([cardboard]))
+    f.factory.setPresents(true)
+    expect(cargo.bodies.size).toBe(16)
+    expect(maps()).toEqual(new Set(PRESENT_PAPERS.map(url => f.layers.get(url))))
+    f.factory.setPresents(false)
+    expect(cargo.bodies.size).toBe(16)
+    expect(maps()).toEqual(new Set([cardboard]))
+    f.dispose()
+  })
+
+  it('keeps each paper through Play and Stop, and shares one batch', () => {
+    registerPackage({ format: PACKAGE_FORMAT, id: 'oip.box', name: 'Box', behavior: '', params: {}, geometry: { kind: 'cargo', cargoKind: 'box', size: { length: 0.6, width: 0.4, height: 0.4 } } })
+    const { factory, sync, cargo, maps, dispose } = wrapped()
+    // Authored ids keep counting up through a session, so use some up before the scene under test.
+    sync(...Array.from({ length: 5 }, (_, i) => partOf('oip.box', {}, 'earlier' + i)))
+    sync()
+    sync(...Array.from({ length: 16 }, (_, i) => partOf('oip.box', {}, 'box' + i)))
+    const idle = maps()
+    expect(new Set(idle).size).toBe(4)
+    expect(new Set([...cargo.bodies.values()].map(b => b.slots[0]!.item.batch)).size).toBe(1)
+    const run = white(16)
+    expect([...cargo.bodies.keys()]).not.toEqual([...run.ids])
+    factory.apply(run)
+    expect(maps()).toEqual(idle)
+    factory.stop()
+    expect(maps()).toEqual(idle)
+    dispose()
+  })
+
+  it('wraps a coloured box in white paper so its own colour shows', () => {
+    const { factory, layers, cargo, maps, dispose } = wrapped()
+    factory.apply(white(16))
+    const papers = maps()
+    const red = frame(16)
+    for (let i = 0; i < 16; i++) red.colors[3 * i] = 1
+    factory.apply(red)
+    expect(new Set(maps())).toEqual(new Set([layers.get(PRESENT_PAPERS[0])]))
+    expect(cargo.bodies.get(1)!.slots[0]!.item.color).toEqual([1, 0, 0, 1])
+    factory.apply(white(16))
+    expect(maps()).toEqual(papers)
+    dispose()
+  })
 })
 
 describe('cargo instance matrices', () => {

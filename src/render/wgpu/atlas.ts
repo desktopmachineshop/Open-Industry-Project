@@ -3,7 +3,7 @@ import { shippedFetchUrl } from '../../core/shippedAssets'
 import { renderQuality } from '../quality'
 import { beginAssetLoad, isSpeculativeWarm, noteSpeculativeFetch } from '../assetActivity'
 import { assetUrl, fetchAsset, SHEET_TILE_SIZE, type SheetTile, type Source, type Textures } from '../scene/assets'
-import { CARGO_BOX_TEXTURES, PALLET_TEXTURES } from '../scene/cargoTextures'
+import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, PRESENT_PAPERS, PRESENT_RELIEF } from '../scene/cargoTextures'
 import type { MapSize, TextureRef } from '../scene/surface'
 import { TexturePages } from '../scene/texturePages'
 import { GlyphPages } from './font'
@@ -25,6 +25,7 @@ function white(size: MapSize) {
 // of the image. Repeating finishes and generated labels use the base tier.
 const detail = new Set([
   ...Object.values(CARGO_BOX_TEXTURES), ...Object.values(PALLET_TEXTURES),
+  ...PRESENT_PAPERS, ...Object.values(PRESENT_RELIEF),
   ...['/models/AGV.glb', '/models/sixaxis/BaseColor.webp', '/models/sixaxis/ORM.webp',
     '/models/gantry/Standard_BaseColor.webp', '/models/gantry/Standard_ORM.webp',
     '/models/gantry/Trim_BaseColor.webp', '/models/gantry/Trim_ORM.webp'].map(shippedFetchUrl),
@@ -248,6 +249,26 @@ export class Atlas implements Textures {
     for (let i = 0; i < pixels.length; i++) image.data[i] = toSrgb[pixels[i]!]!
     ctx.putImageData(image, 0, 0)
     t.pixels = texels(canvas)
+    return t
+  }
+
+  code(text: string) {
+    const key = 'code|' + text
+    const known = this.sources.get(key)?.deref()
+    if (known) return known
+    const t = this.allocate(key)
+    const done = isSpeculativeWarm() ? undefined : beginAssetLoad()
+    const job = import('../scene/codeLabel').then(({ codeCanvas }) => {
+      if (this.signal.aborted) return
+      this.canvases.set(t, codeCanvas(text, SIZE))
+      this.invalidate()
+    }).catch(error => {
+      if (!this.signal.aborted) console.warn('No label for code', text.slice(0, 100), error)
+    }).finally(() => {
+      this.pending.delete(job)
+      done?.()
+    })
+    this.pending.add(job)
     return t
   }
 

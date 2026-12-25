@@ -144,6 +144,10 @@ impl World {
             "loads": rows.iter().map(|p| &p.load).collect::<Vec<_>>(),
         });
         layout["shapes"] = Value::Array(shapes);
+        let labels: Vec<_> = rows.iter().map(|p| p.label()).collect();
+        if labels.iter().any(Option::is_some) {
+            layout["labels"] = json!(labels);
+        }
         layout["shapeRefs"] = Value::Object(refs);
         layout
     }

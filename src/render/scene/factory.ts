@@ -235,6 +235,17 @@ export class Factory {
     for (const id of this.animated) this.machines.get(id)?.beams?.probe(frame, undefined, delta)
   }
 
+  setPresents(on: boolean) {
+    if (this.cargo.presents === on) return
+    this.cargo.presents = on
+    if (!this.cargo.current) return
+    // Cardboard and wrapping are separate draws, so every box needs a new instance.
+    this.cargo.clear()
+    if (this.frame) this.cargo.apply(this.frame)
+    else this.applyAuthored()
+    this.changed()
+  }
+
   private delivery = 0
   apply(frame: BoxFrame) {
     this.relaxing.clear()

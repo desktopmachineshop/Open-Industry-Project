@@ -1,4 +1,5 @@
 import { isControllerName } from '../io/controllerTag'
+import { isCameraResult, type CameraResult } from '../vision/cameraResult'
 import { MACHINE_PLC_ACTIONS, PROJECT_PLC, type MachinePlcCommand } from '../machinePlc'
 
 // Unlike a test input overlay, these actions happen once between scans. The array order breaks ties.
@@ -14,6 +15,7 @@ export type TestAction = { at: number } & (
   | { type: 'holdBody'; partId: string; held: boolean }
   | { type: 'setHoldTarget'; partId: string; position: Position; rotationY: number }
   | { type: 'setPilotBody'; position: Position | null }
+  | ({ type: 'cameraResult'; partId: string } & CameraResult)
 )
 
 const name = (v: unknown) => typeof v === 'string' && v.trim() !== ''
@@ -39,6 +41,10 @@ function valid(row: unknown, duration: number): row is TestAction {
     case 'setHoldTarget': return keys('partId', 'position', 'rotationY') && name(a.partId) && vector(a.position, 3) && Number.isFinite(a.rotationY)
     case 'moveBody': return keys('partId', 'position', 'rotation') && name(a.partId) && vector(a.position, 3)
       && (a.rotation === null || (vector(a.rotation, 4) && Math.abs(Math.hypot(...a.rotation as number[]) - 1) < 0.001))
+    case 'cameraResult': {
+      const { at: _at, type: _type, partId, ...result } = a
+      return name(partId) && isCameraResult(result)
+    }
     default: return false
   }
 }

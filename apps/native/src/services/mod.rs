@@ -6,6 +6,7 @@ pub(crate) mod live;
 mod mcp;
 mod model;
 mod plc;
+mod rtsp;
 #[cfg(test)]
 mod tests;
 

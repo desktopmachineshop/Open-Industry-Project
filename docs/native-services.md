@@ -33,7 +33,8 @@ person turns them off. The benchmark page has no service API.
   that token disconnects its streams. Removing a paired program revokes its token.
   Turning the link off clears all grants and tokens. The service exposes
   program state, variables, change requests, a value stream and
-  [camera images and feeds](live-link.md#cameras).
+  [camera images and feeds](live-link.md#cameras). Camera video also leaves as
+  [RTSP](live-link.md#rtsp) on `127.0.0.1:5191`, with a token as the password.
   Set `OIP_LIVE=0` to prevent enabling the link.
 * **External PLC** settings in Controller Properties use Rust TCP sockets for
   the Modbus TCP client and server, S7 and SLMP clients. The desktop

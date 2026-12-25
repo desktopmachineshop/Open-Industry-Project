@@ -5,7 +5,7 @@
 //
 // Each edit names a link or joint: a field given replaces that field (a `shape` or `offset` is replaced whole), null
 // drops it, and a name the rig lacks adds a new one (src/core/parts/rigMerge.ts, the same merge as the agent tool
-// edit_part_definition's `links` and `joints`). So a model's collider is resized without sending its dozens of links
+// save_part_definition's `links` and `joints`). So a model's collider is resized without sending its dozens of links
 // back:
 //
 //   npm run edit-rig -- parts/wrapper --links '[{"name":"COL_Body_64","shape":{"kind":"box","size":[6.01,0.27,0.14]},"offset":[0,-0.13,0.52]}]'

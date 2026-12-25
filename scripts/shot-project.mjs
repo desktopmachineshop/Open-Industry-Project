@@ -413,6 +413,10 @@ try {
               case 'holdBody': return sim.holdBody(a.partId, a.held)
               case 'freezeBody': return sim.freezeBody(a.partId, a.frozen)
               case 'setPilotBody': return sim.setPilotBody(a.position)
+              case 'cameraResult': {
+                const { at, type, partId, ...result } = a
+                return sim.cameraResult(partId, result)
+              }
               case 'setHoldTarget': return sim.setHoldTarget(a.partId, a.position, a.rotationY)
               default: throw Error('Unsupported project test action ' + a.type)
             }

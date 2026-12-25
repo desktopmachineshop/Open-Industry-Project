@@ -141,6 +141,23 @@ describe('live frame wire', () => {
     expect(late.frame().deformations).toBeUndefined()
   })
 
+  it('sends the code printed on a box once, and to a client that joins late', () => {
+    const enc = new LiveFrameEncoder(), dec = new LiveFrameDecoder(), late = new LiveFrameDecoder()
+    const bodies: Body[] = [{ id: 4, pos: [0, 0, 0] }, { id: 7, pos: [1, 0, 0] }]
+    const labels = ['A-1', null]
+    const first = enc.encode(frameOf(bodies, 0, { labels }))
+    dec.apply(first)
+    expect(dec.frame().labels).toEqual(labels)
+    const same = enc.encode(frameOf(bodies, 1, { labels }))
+    expect(new TextDecoder().decode(first)).toContain('A-1')
+    expect(new TextDecoder().decode(same)).not.toContain('A-1')
+    dec.apply(same)
+    late.apply(enc.snapshot())
+    for (const d of [dec, late]) expect(d.frame().labels).toEqual(labels)
+    dec.apply(enc.encode(frameOf([bodies[1]!, { id: 9, pos: [2, 0, 0] }], 2, { labels: [null, '20417'] })))
+    expect(dec.frame().labels).toEqual([null, '20417'])
+  })
+
   it('rejects malformed mesh payloads before publishing vertices', () => {
     const positions = new Float32Array(3 * PARCEL_VERTICES)
     const frame = frameOf([{ id: 7, pos: [0, 0, 0] }], 0, { deformations: [{ id: 7, positions }] })

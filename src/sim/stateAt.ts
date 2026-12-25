@@ -155,13 +155,14 @@ function target(input: RunInput): string {
 }
 
 /** The person's and other programs' inputs in the `window` seconds up to `step`, repeats of one kind on one target
- *  folded into a row with a count (a drag is many moves). Tag ownership is left out: the run sets it up, nobody does it. */
+ *  folded into a row with a count (a drag is many moves). Tag ownership and camera pictures are left out: nobody
+ *  does them. */
 function interventions(log: RunLog, step: number, window: number) {
   const from = step - Math.round(window * log.hz)
   const rows: { time: number; until?: number; type: string; target: string; count?: number }[] = []
   for (const { step: s, input } of log.inputs) {
     if (s > step) break
-    if (s < from || input.type === 'setDrivenTags') continue
+    if (s < from || input.type === 'setDrivenTags' || input.type === 'cameraResult') continue
     const t = target(input)
     const last = rows[rows.length - 1]
     if (last && last.type === input.type && last.target === t) {

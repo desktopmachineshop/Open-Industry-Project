@@ -133,7 +133,8 @@ fn action(world: &mut World, event: &Value) -> Result<(), String> {
         Some("writePlcVars" | "forceTag" | "setForces" | "controlMachinePlc") => {
             world.plc_command(event)
         }
-        Some("freezeBody" | "moveBody" | "holdBody" | "setHoldTarget" | "setPilotBody")
+        Some("freezeBody" | "moveBody" | "holdBody" | "setHoldTarget" | "setPilotBody"
+            | "cameraResult")
             if world.control(event)? =>
         {
             Ok(())

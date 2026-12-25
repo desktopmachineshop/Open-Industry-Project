@@ -50,12 +50,95 @@ oip VisionCamera {
     step: 0.1,
     label: "Frame rate (fps)",
     group: "Camera",
-    desc: "The most pictures a second a client of the live link is sent. Nothing is rendered while no client asks."
+    desc: "The most pictures a second. A slow computer takes fewer. None is taken while no tag of the camera is named and no client of the live link asks."
   };
   param depth: bool = false {
     label: "Depth camera",
     group: "Camera",
-    desc: "Output view-axis distance in whole millimetres as a 16-bit greyscale PNG, with 1 mm per metre of relative noise."
+    desc: "Take distances in place of colours: each pixel is the view-axis distance in whole millimetres, with 1 mm per metre of relative noise. A depth camera finds boxes and reads no labels. A colour camera does both."
+  };
+  param surfaceHeight: number = 0.8 {
+    min: 0,
+    max: 5,
+    step: 0.01,
+    label: "Conveyor height (m)",
+    group: "Boxes",
+    desc: "Height of the conveying surface under the camera. What stands at least 0.03 m above it may be a box."
+  };
+  output readTag: bool = "" {
+    label: "Read tag (pulse)",
+    group: "Codes",
+    desc: "Goes true for a tenth of a second for each label that comes into view. Two labels in one picture give two pulses."
+  };
+  output labelTag: string = "" {
+    label: "Label tag (as text)",
+    group: "Codes",
+    desc: "The last label read, for a STRING variable. It is set on the same scan as the rising edge of the read pulse and holds until the next read."
+  };
+  output codeTag: dint = "" {
+    label: "Code tag (as a number)",
+    group: "Codes",
+    desc: "The last label read when it is digits, else 0. It holds until the next read."
+  };
+  output countTag: dint = "" {
+    label: "Read count tag",
+    group: "Codes",
+    desc: "How many labels have come into view in this run. A label that stays in view counts once."
+  };
+  output boxTag: bool = "" {
+    label: "Box in view tag",
+    group: "Boxes",
+    desc: "True while the last picture shows a whole box."
+  };
+  output boxCountTag: dint = "" {
+    label: "Box count tag",
+    group: "Boxes",
+    desc: "How many whole boxes the last picture shows. Boxes that touch at the same height count as one."
+  };
+  output boxLabelTag: string = "" {
+    label: "Box label tag",
+    group: "Boxes",
+    desc: "The label on the box nearest the middle of the picture. Empty when none was read."
+  };
+  output boxXTag: real = "" {
+    label: "Box X tag (m)",
+    group: "Boxes",
+    desc: "Where the middle of that box is, from the point straight below the lens toward the right of the picture. It is where the box was when the picture was taken: add the belt speed times the age."
+  };
+  output boxYTag: real = "" {
+    label: "Box Y tag (m)",
+    group: "Boxes",
+    desc: "Where the middle of that box is, from the point straight below the lens toward the top of the picture."
+  };
+  output boxAngleTag: real = "" {
+    label: "Box angle tag (°)",
+    group: "Boxes",
+    desc: "The angle from X to the long side of the box, counterclockwise in the picture, above -90 and up to 90."
+  };
+  output boxLengthTag: real = "" {
+    label: "Box length tag (m)",
+    group: "Boxes",
+    desc: "The long side of the box."
+  };
+  output boxWidthTag: real = "" {
+    label: "Box width tag (m)",
+    group: "Boxes",
+    desc: "The short side of the box."
+  };
+  output boxHeightTag: real = "" {
+    label: "Box height tag (m)",
+    group: "Boxes",
+    desc: "The height of the box above the conveying surface."
+  };
+  output pictureTag: dint = "" {
+    label: "Picture count tag",
+    group: "Camera",
+    desc: "How many pictures have been read in this run. A change tells the program that the other values are new."
+  };
+  output ageTag: real = "" {
+    label: "Picture age tag (s)",
+    group: "Camera",
+    desc: "Simulated seconds since the last picture was taken."
   };
   param pixelFormat: enum = "Mono8" {
     label: "Pixel format",

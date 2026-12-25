@@ -6,7 +6,7 @@ import type { Piece, Target } from './piece'
 import { BLEND, finish, FRONT, rgb, tiled, UNLIT, type Layer, type Surface } from './surface'
 import type { Instance, SceneTable } from './table'
 
-const quad = mesh({
+export const quad = mesh({
   positions: [-0.5,-0.5,0, 0.5,-0.5,0, 0.5,0.5,0, -0.5,0.5,0],
   uvs: [0,1, 1,1, 1,0, 0,0], indices: [0,1,2, 0,2,3],
 })

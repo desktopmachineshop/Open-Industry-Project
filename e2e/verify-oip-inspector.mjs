@@ -76,8 +76,8 @@ try {
   await page.evaluate(async () => {
     const { store } = window.__oip
     const { name, manifest, behavior } = await window.agent('get_part_sdk', { example: 'array-io' })
-    const pkg = await window.agent('create_part', { name, manifest, behavior })
-    const part = await window.agent('add_part', { package: pkg.id, position: [0, 0, 0] })
+    const pkg = await window.agent('save_part_definition', { name, manifest, behavior })
+    const { results: [part] } = await window.agent('apply_edits', { edits: [{ op: 'add', package: pkg.id, position: [0, 0, 0] }] })
     store.setStProgram('VAR_INPUT Lamp : ARRAY[0..9999] OF BOOL; END_VAR VAR_OUTPUT Eye : ARRAY[0..9999] OF BOOL; END_VAR Eye[9999] := Lamp[9999];')
     store.select(part.id)
   })
@@ -106,12 +106,12 @@ try {
       ...lines(i => `output b${i}: dint = "Send${i}";`),
       ...lines(i => `write b${i} = a${i};`), '}',
     ].join('\n')
-    const pkg = await window.agent('create_part', { name: 'Banks', behavior })
-    const part = await window.agent('add_part', { package: pkg.id, position: [1, 0, 0] })
+    const pkg = await window.agent('save_part_definition', { name: 'Banks', behavior })
+    const { results: [part] } = await window.agent('apply_edits', { edits: [{ op: 'add', package: pkg.id, position: [1, 0, 0] }] })
     store.select(part.id)
-    const [listed] = await window.agent('list_catalog', { query: pkg.id })
-    const last = await window.agent('get_package', { id: pkg.id, offset: 19800 })
-    const first = await window.agent('get_part', { id: part.id })
+    const [listed] = await window.agent('get_catalog', { query: pkg.id })
+    const last = await window.agent('get_catalog', { id: pkg.id, offset: 19800 })
+    const first = await window.agent('get_scene', { id: part.id })
     return {
       id: part.id,
       preview: {
@@ -137,7 +137,7 @@ try {
   await field('b9999').press('Enter')
   await page.waitForFunction(id => window.__oip.store.getState().scene.parts.find(p => p.id === id)?.params.b9999 === 'LastCell', id)
   const selected = await page.evaluate(async id => {
-    const result = await window.agent('get_part', { id, names: ['a9999', 'b9999'] })
+    const result = await window.agent('get_scene', { id, names: ['a9999', 'b9999'] })
     return result.part.params
   }, id)
   assert.deepEqual(selected, { a9999: 'Read9999', b9999: 'LastCell' })

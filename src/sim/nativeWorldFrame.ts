@@ -40,8 +40,8 @@ export class WorldFrameDecoder {
   accept(sample: Frame): BoxFrame {
     const columns = this.cargo.accept(sample)
     this.wire.accept(sample)
-    const { partIds, shapes, loads, shapeRefs, dressings, records } = this.wire
-    return { ...columns, ...records, partIds, shapes, loads, shapeRefs,
+    const { partIds, shapes, loads, labels, shapeRefs, dressings, records } = this.wire
+    return { ...columns, ...records, partIds, shapes, loads, labels, shapeRefs,
       dressings, deformations: sample.deformations, simTime: sample.simTime, count: sample.count }
   }
 }
@@ -115,7 +115,7 @@ export class NativeWorldFrames {
 
     return {
       ...fields, ...(deformations && { deformations }), shared: true, recordsKept, rigLayout: this.rigLayout + sceneRevision,
-      ...(layout ? { layout } : { partIdsKept: true, shapesKept: true, loadsKept: true }),
+      ...(layout ? { layout } : { partIdsKept: true, shapesKept: true, loadsKept: true, labelsKept: true }),
       ...(layout || changed ? { poses: this.poses } : {}),
       ...(poseRows ? { poseRows: new Uint32Array(poseRows) } : {}),
       stepStats: {

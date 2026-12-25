@@ -1,3 +1,4 @@
+import { demoPresents } from './demo/demoPresents'
 import { hitParts } from './program/breakpointParts'
 import type { BoxFrame } from '../core/frame'
 import { subscribePartDiagnostics } from '../core/parts/partDiagnostics'
@@ -30,6 +31,7 @@ import type { LiveChanges, LiveSource } from './links/liveLink'
 import { liveChanges } from './controller/liveChanges'
 import { LateScripts } from './controller/lateScripts'
 import { LiveSourceState } from './controller/liveSource'
+import { VisionSession } from './vision/visionSession'
 import { programOutOfDate, type ReloadBlocker } from './program/programReload'
 import { withProgramCompiler } from './program/compiledProgram'
 import { coverSceneSwapIfArriving } from './sceneSwapCover'
@@ -198,6 +200,12 @@ export class EditorController {
   // the attached ST program: what is attached and running, its status and faults, who it drives (controller/program.ts)
   readonly program = new programOps.ProgramState()
   private readonly liveSources = new LiveSourceState()
+  /** the Vision Cameras' pictures and what is read in them (vision/visionSession.ts) */
+  readonly vision = new VisionSession({
+    feeds: () => this.view.cameraFeeds,
+    parts: () => this.store.getState().scene.parts,
+    send: (partId, result) => this.sim.cameraResult(partId, result),
+  })
   /** The socket an external PLC connects through: the desktop shell's, or null in a browser tab (where the
    *  mode is not offered). Public so a test can hand in its own. */
   plcIoHost: PlcIoHost | null = desktopPlcIoHost()
@@ -275,6 +283,7 @@ export class EditorController {
       else {
         this.trackSelectedBox(frame)
         this.view.applyBoxFrame(frame)
+        if (this.store.getState().running) this.vision.frame(this.runSerial, frame.simTime)
       }
       this.live.share(frame)
       this.recording.observe(frame, this.store.getState().paused)
@@ -338,6 +347,7 @@ export class EditorController {
     this.prevDisplayUnits = sceneDisplayUnits(s.scene)
     this.camera.projection = s.projection
     this.prevSceneLoads = store.sceneLoads
+    view.setPresents(demoPresents(s.demoSession))
     view.syncScene(s.scene)
     view.setSelection(s.selectedIds)
     view.setRunning(s.running)
@@ -1026,6 +1036,7 @@ export class EditorController {
     this.sim.onReplayCut = () => {}
     this.recording.reset()
     this.live.dispose()
+    this.vision.dispose()
     linkOps.stopUaServers(this.links)
   }
 
@@ -1301,6 +1312,8 @@ export class EditorController {
     // session, and a flag the hand-off only ever cleared would make it once per session. The second
     // fork would fall through to the scene-switch branch and reframe the new slot from scratch.
     const demoRetired = this.prevDemoSession && !s.demoSession
+    // Only the demo is wrapped. A project forked from it is the user's own and gets cardboard.
+    if (s.demoSession !== this.prevDemoSession) this.view.setPresents(demoPresents(s.demoSession))
     this.prevDemoSession = s.demoSession
     if (demoRetired) {
       // A demo peek just ended, and the store says how (EditorStore.demoForkedSlot). The two endings

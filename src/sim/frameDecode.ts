@@ -168,6 +168,8 @@ export interface FrameWireFields extends Partial<FrameRecords> {
   shapeRefsNew?: Record<string, CargoShapeRef>
   loads?: readonly (string | null)[]
   loadsKept?: true
+  labels?: readonly (string | null)[]
+  labelsKept?: true
 }
 
 // Keep per-part lookup and structured cloning on plain enumerable records.
@@ -191,6 +193,7 @@ export class FrameWireDecoder {
   dressings: readonly Readonly<FrameDressing>[] | undefined = undefined
   shapes: readonly (string | null)[] | undefined = undefined
   loads: readonly (string | null)[] | undefined = undefined
+  labels: readonly (string | null)[] | undefined = undefined
   /** References for the current layout. Identity changes when the table updates. */
   shapeRefs: Readonly<Record<string, CargoShapeRef>> = {}
   /** the frame's records by part: each the last copy, a new object when it changed, absent when the frame has none */
@@ -253,6 +256,8 @@ export class FrameWireDecoder {
     else if (!msg.shapesKept) this.shapes = undefined
     if (msg.loads) this.loads = msg.loads
     else if (!msg.loadsKept) this.loads = undefined
+    if (msg.labels) this.labels = msg.labels
+    else if (!msg.labelsKept) this.labels = undefined
     if (msg.dressings) this.dressings = msg.dressings
     else if (msg.dressingsPatch) {
       const { length, changed } = msg.dressingsPatch
