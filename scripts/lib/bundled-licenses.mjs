@@ -189,6 +189,22 @@ const KNOWN_EMBEDDED = [
       texts: [{ file: 'dist/bwipp.mjs', text: leadingComment(readFileSync(nm('@bwip-js', 'generic', 'dist', 'bwipp.mjs'), 'utf8')) }],
     }),
   },
+  {
+    key: 'zxing-cpp',
+    module: /\/zxing-wasm\/dist\/es\//,
+    entry: () => ({
+      name: 'zxing-cpp (compiled into zxing-wasm/dist/reader/zxing_reader.wasm)',
+      version: `zxing-wasm ${versionOf('zxing-wasm')}`,
+      license: 'Apache-2.0',
+      texts: [
+        {
+          file: 'Apache-2.0 (zxing-cpp, https://github.com/zxing-cpp/zxing-cpp/blob/master/LICENSE)',
+          // The package ships no copy, so take the terms from ses, without its own copyright line after them.
+          text: readFileSync(nm('ses', 'LICENSE'), 'utf8').split('APPENDIX:')[0].trim(),
+        },
+      ],
+    }),
+  },
 ]
 
 /** The comments a source file opens with (a shebang, `//` lines and block comments), or '' */

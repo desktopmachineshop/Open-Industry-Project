@@ -108,6 +108,9 @@ export interface LiveClient {
 export interface LiveLinkState {
   enabled: boolean
   url: string
+  /** where the cameras' pictures can be had over RTSP. Null while another program uses the port, absent from an older
+   *  shell. */
+  rtsp?: string | null
   token: string
   allowed: Record<LiveChange, boolean>
   /** absent from a shell from before pairing */

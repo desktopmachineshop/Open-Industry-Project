@@ -79,6 +79,8 @@ interface Tail {
   w?: Record<string, LiveWatchValue | null>
   d?: { full: readonly FrameDressing[] } | { length: number; changed: [number, FrameDressing][] } | null
   s?: Record<string, CargoShapeRef | null>
+  /** The code printed on each box, by body id, where it changed (null = none now). */
+  l?: Record<string, string | null>
   /** Number of parcel meshes after the JSON. Zero clears them, omission retains them. */
   m?: number
 }
@@ -159,6 +161,9 @@ export class LiveFrameEncoder {
   private dressings: string[] | null = null
   private dressingObjs: FrameDressing[] = []
   private readonly shapeRefs = new Map<string, CargoShapeRef>()
+  private labels = new Map<number, string>()
+  /** the column the last diff was taken against: a new layout brings a new one */
+  private labelsOf: BoxFrame['labels']
   private readonly watch = new Map<string, LiveWatchValue>()
   /** the table the last diff was taken against */
   private watchOf: object | null = null
@@ -237,6 +242,8 @@ export class LiveFrameEncoder {
     if (d !== undefined) tail.d = d
     const s = this.newShapeRefs(metaChanged, f)
     if (s) tail.s = s
+    const l = !fields || Object.hasOwn(fields, 'labels') ? this.diffLabels(f) : null
+    if (l) tail.l = l
     const wd = this.diffWatch(watch)
     if (wd) tail.w = wd
     const previous = this.meshes
@@ -271,6 +278,7 @@ export class LiveFrameEncoder {
     const tail: Tail = { r }
     if (this.dressings !== null) tail.d = { full: this.dressingObjs }
     if (this.shapeRefs.size) tail.s = Object.fromEntries(this.shapeRefs)
+    if (this.labels.size) tail.l = Object.fromEntries(this.labels)
     if (this.watch.size) tail.w = Object.fromEntries(this.watch)
     writeTail(w, tail, this.meshes)
     return w.bytes()
@@ -375,6 +383,20 @@ export class LiveFrameEncoder {
     return out
   }
 
+  private diffLabels(f: BoxFrame): Record<string, string | null> | null {
+    if (f.labels === this.labelsOf) return null
+    this.labelsOf = f.labels
+    let changed: Record<string, string | null> | null = null
+    const next = new Map<number, string>()
+    for (let i = 0; i < f.count; i++) {
+      const label = f.labels?.[i] ?? null
+      if (label !== null) next.set(f.ids[i]!, label)
+      if ((this.labels.get(f.ids[i]!) ?? null) !== label) (changed ??= {})[f.ids[i]!] = label
+    }
+    this.labels = next
+    return changed
+  }
+
   /** Reads the frame's references only when a body has one that is not known yet. */
   private newShapeRefs(bodies: readonly EncodedBody[], frame: Pick<BoxFrame, 'shapeRefs'>): Tail['s'] | null {
     let out: NonNullable<Tail['s']> | null = null
@@ -410,6 +432,7 @@ export class LiveFrameDecoder {
   private records: Record<string, Record<string, unknown>> = {}
   private dressings: FrameDressing[] | undefined
   private shapeRefs: Record<string, CargoShapeRef> = {}
+  private readonly labels = new Map<number, string>()
   private watchVars: Record<string, LiveWatchValue> = {}
   private cached: BoxFrame | null = null
 
@@ -428,6 +451,7 @@ export class LiveFrameDecoder {
       this.records = {}
       this.dressings = undefined
       this.shapeRefs = {}
+      this.labels.clear()
       this.watchVars = {}
     } else if (type !== LIVE_DELTA) throw new Error(`live frame: unknown message type ${type}`)
     else if (seq !== this.seq + 1) return 'gap'
@@ -437,6 +461,7 @@ export class LiveFrameDecoder {
     for (let n = r.varint(); n > 0; n--) {
       const id = r.varint()
       this.bodies.delete(id)
+      this.labels.delete(id)
       this.meshes?.delete(id)
     }
     if (this.meshes?.size === 0) this.meshes = undefined
@@ -467,6 +492,10 @@ export class LiveFrameDecoder {
           else delete next[key]
         }
         this.shapeRefs = next
+      }
+      for (const [id, label] of Object.entries(tail.l ?? {})) {
+        if (label === null) this.labels.delete(Number(id))
+        else this.labels.set(Number(id), label)
       }
       if (tail.w) {
         const next = { ...this.watchVars }
@@ -563,6 +592,7 @@ export class LiveFrameDecoder {
       frame.shapes = shapes
       frame.shapeRefs = this.shapeRefs
     }
+    if (this.labels.size) frame.labels = Array.from(ids, (id) => this.labels.get(id) ?? null)
     for (const field of [...NESTED_FIELDS, ...LEAF_FIELDS]) {
       const rec = this.records[field]
       if (rec && Object.keys(rec).length) (frame as unknown as Record<string, unknown>)[field] = rec

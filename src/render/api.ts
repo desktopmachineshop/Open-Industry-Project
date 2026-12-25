@@ -1,3 +1,4 @@
+import type { Lens } from '../core/vision/lens'
 import type { BoxFrame, CargoKindName, CargoShapeRef } from '../core/frame'
 import type { PartInstance, SceneJSON } from '../core/types'
 import type { DisplayUnits } from '../core/units'
@@ -278,9 +279,20 @@ export interface CameraFeedInfo extends CameraSpec {
 
 /** One picture, rows top to bottom, with the camera that took it: 8-bit RGBA from a colour camera, or 16-bit
  *  view-axis distances in millimetres from a depth camera (0: no return). */
-export type CameraFrame =
+export type CameraPicture =
   | { camera: CameraFeedInfo; rgba: Uint8Array<ArrayBuffer> }
   | { camera: CameraFeedInfo; mm: Uint16Array<ArrayBuffer> }
+
+/** A picture and where the lens was when it was taken. */
+export type CameraFrame = CameraPicture & { lens: Lens }
+
+/** The view's cameras. `depth` asks for distances or colour in place of what the camera's own setting says. */
+export interface CameraFeeds {
+  list(): CameraFeedInfo[]
+  /** where the lens is now, or null when there is no such camera */
+  lens(id: string): Lens | null
+  capture(id: string, depth?: boolean): Promise<CameraFrame | null>
+}
 
 /** a live sim box hit by a pointer ray: its stable body id, owning part (if any), and live pose/size */
 export interface BoxPick {
@@ -710,6 +722,6 @@ export interface IRenderView {
 
   getStats(): RenderStats
   /** the parts' camera links: list them, and take a picture from one (cameraFeeds.ts, docs/live-link.md "Cameras") */
-  readonly cameraFeeds: { list(): CameraFeedInfo[]; capture(id: string): Promise<CameraFrame | null> }
+  readonly cameraFeeds: CameraFeeds
   dispose(): void
 }

@@ -491,6 +491,20 @@ impl World {
         Err(format!("no operable device {id}"))
     }
 
+    /// What a camera read in one picture. An edit can remove the camera while
+    /// the picture is read, so an unknown id changes nothing.
+    pub fn camera_result(&mut self, id: &str, picture: devices::Picture) {
+        let now = self.steps as f64 / f64::from(self.hz);
+        if let Some(Behavior::Device(d)) = self
+            .parts
+            .iter_mut()
+            .find(|p| p.id == id)
+            .map(|p| &mut p.behavior)
+        {
+            d.see(picture, now);
+        }
+    }
+
     /// A PLC write or scene edit settles the scans due at this boundary.
     /// The next step reuses those outputs, including when paused.
     pub fn settle_scans(&mut self) -> Result<(), String> {

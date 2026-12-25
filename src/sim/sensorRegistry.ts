@@ -3,10 +3,10 @@
 // that feeds ctx.zone / zoneAge / marked. The geometry tests themselves are cargoSensing.ts's; this keeps what they
 // are cast from and reads the cargo through the registry's step caches. SimWorld owns one.
 import { geometry, vecAt } from '../core/cargoGeometry'
-import { labelRow } from '../core/codes/printedCode'
+import { attributeCode, labelRow, type PrintedCode } from '../core/codes/printedCode'
 import type { ZoneWatches } from './zoneWatches'
 import type { FrameBeamHit, ZoneMix, ZoneTally } from '../core/frame'
-import { cargoKindName } from '../core/frame'
+import { CARGO_KIND_BOX, cargoKindName, cargoLabel } from '../core/frame'
 import type { PartPackage } from '../core/parts/partPackage'
 import type { ParamValue } from '../core/parts/partApi'
 import type { Vec3 } from '../core/rig/rigPose'
@@ -21,6 +21,14 @@ import { ParcelBeams } from './parcelBeams'
 import type { PilotCapsule } from './pilotCapsule'
 import { marksOf } from './worldTypes'
 import type { LiveBox, RigInstance, StepClock } from './worldTypes'
+
+/** The code a head can see on a box: the one its settings ask for, else the attribute it shows by itself. A soft parcel
+ *  shows none. */
+export function printedOn(box: LiveBox): PrintedCode | null {
+  if (box.code) return box.code
+  const text = box.soft || box.kind !== CARGO_KIND_BOX ? null : cargoLabel(box.kind, marksOf(box) ?? {})
+  return text === null ? null : attributeCode([box.hx, box.hy, box.hz], text)
+}
 
 /** Shared only during one poll. A cache hit never needs a sorted candidate list. */
 class SensorRegion {
@@ -445,7 +453,7 @@ export class SensorRegistry {
    *  attribute, is outside the zone, is turned away, or has something in front of it. The head is in the middle of
    *  the top of the zone (label_sight in the cargo-geometry crate). */
   readCode(zone: ZoneBox, box: LiveBox, attribute: string): string {
-    const code = box.code
+    const code = printedOn(box)
     if (!code?.text || code.attribute !== attribute) return ''
     const row = this.boxes.indexOf(box) * 7
     if (row < 0) return ''

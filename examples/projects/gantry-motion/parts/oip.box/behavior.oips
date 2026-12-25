@@ -36,7 +36,7 @@ oip Box {
       { value: "code128", label: "Code 128" },
       { value: "gs1128", label: "GS1-128" }
     ],
-    desc: "Print a machine-readable code on a white label on the box. A camera sees it as it is drawn, so vision software can read it from the picture. A rigid box only."
+    desc: "Print a machine-readable code on a white label on the box. With None, a box whose attribute named code has a value shows it as a QR Code on the middle of its top. A camera sees it as it is drawn, so vision software can read it from the picture. A rigid box only."
   };
   param codeText: string = "" {
     label: "Text", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },

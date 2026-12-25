@@ -151,6 +151,7 @@ export interface Command {
 
 import { DOCK_COMMAND_TITLES, type DockPanelId } from './dockLayout'
 import { SIM_SPEEDS, steppedSpeed, type SimSpeed } from './simSpeeds'
+import { visionCameras } from './vision/visionSession'
 export { SIM_SPEEDS, type SimSpeed }
 
 /** 0.5 -> 'sim.speed0_5' - a dot would read as a group separator in the id namespace. */
@@ -1180,6 +1181,14 @@ const COMMAND_DEFS: readonly Command[] = [
     enabled: (ctx) => ctx.state.scene.parts.some((p) => p.type === 'annotation'),
     checked: (ctx) => ctx.state.showNotes,
     run: ({ store }) => store.toggleShowNotes(),
+  },
+  {
+    id: 'view.cameras',
+    label: 'Show Camera Views',
+    group: 'View',
+    enabled: (ctx) => visionCameras(ctx.state.scene.parts).length > 0,
+    checked: (ctx) => ctx.state.showCameras,
+    run: ({ store }) => store.toggleShowCameras(),
   },
   // The viewport toolbar's display toggles and the Settings read-out, here so a palette search finds them
   {

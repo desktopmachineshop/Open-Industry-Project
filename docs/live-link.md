@@ -143,7 +143,7 @@ A [camera link](part-authoring-guide.md) such as the one on the Vision Camera pa
 scene from its own pose on request. Images exclude editor overlays such as gizmos, sensor beams,
 the grid and flow arrows. A vision client with write permission can return a result through
 `POST /v1/write`. The [vision guide](https://www.openindustryproject.org/guides/vision/) builds a line that
-returns it over OPC UA and passes the pictures on as RTSP.
+returns it over OPC UA. Vision software that takes an RTSP address can use [RTSP](#rtsp) instead of these requests.
 
 ### `GET /v1/cameras`
 
@@ -166,6 +166,30 @@ each part with its own `Content-Type`, `Content-Length` and `X-OIP-Time`. They c
 with `?fps=`, and never faster than 60 a second. `format` and `quality` are as for `frame`. A client that does not keep
 up misses pictures. At most four feeds can be open at once. Before the first frame, a missing camera
 returns HTTP 404 and an unavailable editor returns HTTP 503.
+
+### RTSP
+
+While the link is on, `rtsp://127.0.0.1:5191/<id>` streams a camera's colour pictures as Motion JPEG. The id is the one
+`GET /v1/cameras` lists, and its `/` may stay as it is. The password is the Settings token or a paired client's token.
+Any user name does:
+
+```bash
+ffplay "rtsp://oip:<token>@127.0.0.1:5191/<part id>/eye"
+```
+
+**Settings > Connections > Live link** has a button that copies this address for each camera. The address holds the
+token, so keep it private.
+
+- RTSP 1.0 with Basic authentication, and RTP over the same connection or over UDP. The payload is JPEG (RFC 2435).
+- The stream has the camera's own size and rate, up to 2040 pixels a side and 60 pictures a second. A size that is not a
+  multiple of 8 is padded at the right and the bottom, because RTP states JPEG sizes in steps of 8.
+- The clock is real time. While the simulation is paused, the stream repeats what the camera sees.
+- RTSP and MJPEG streams share the limit of four. A fifth gets status 453.
+- Only programs on this computer can connect, as with the rest of the link. When another program uses port 5191, the
+  link works without RTSP and Settings says so.
+- A depth camera answers with status 415. Use `frame` or `feed` for depth.
+
+[rtsp.rs](../apps/native/src/services/rtsp.rs) is the server.
 
 ### Depth cameras
 

@@ -689,7 +689,7 @@ impl Sensors {
     /// has nothing in front of it.
     fn sight(&self, world: usize, row: usize, cargo: &Cargo, grid: &Grid) -> Option<Arc<Printed>> {
         let item = &cargo.boxes[row];
-        let code = item.printed.as_ref()?;
+        let code = item.code()?;
         let zone = self.zones.iter().find(|z| z.name == "read")?;
         let [x, y, z, a, b, c, d] = item.pose.map(f64::from);
         let zone = geo::ReadZone {
@@ -715,7 +715,7 @@ impl Sensors {
             .pilot
             .map(|center| Cargo::pilot_hit(center, origin, dir))
             .is_some_and(|t| t <= range && t < distance);
-        (!person && (hit < 0. || hit as usize == row)).then(|| code.clone())
+        (!person && (hit < 0. || hit as usize == row)).then_some(code)
     }
 }
 

@@ -16,7 +16,7 @@ const policy = {
   update: 'input', updatePatch: 'input', reloadPackage: 'input', adopt: 'input', moveBody: 'input', freezeBody: 'input',
   holdBody: 'input', setHoldTarget: 'input', setPilotBody: 'input', grabBody: 'input',
   setGrabbedPose: 'input', releaseBody: 'input', setTags: 'input', forceTag: 'input',
-  setForces: 'input', setDrivenTags: 'input', dispense: 'input', usePart: 'input',
+  setForces: 'input', setDrivenTags: 'input', dispense: 'input', usePart: 'input', cameraResult: 'input',
   writePlcVars: 'input', controlMachinePlc: 'input', setScanPeriod: 'input', rebindProgram: 'input',
 } as const satisfies Record<MainToWorker['type'], 'control' | 'program' | 'input'>
 
@@ -59,7 +59,7 @@ export function interventionNote(msg: Direct, t: number): Intervention | null {
   }
 }
 
-type DeviceInput = Extract<Direct, { type: 'forceTag' | 'setForces' | 'setDrivenTags' | 'usePart' |
+type DeviceInput = Extract<Direct, { type: 'forceTag' | 'setForces' | 'setDrivenTags' | 'usePart' | 'cameraResult' |
   'writePlcVars' | 'controlMachinePlc' | 'setScanPeriod' | 'rebindProgram' }>
 
 type DeviceController = Pick<PlcGroup, 'force' | 'setForces' | 'write' | 'setPeriod' | 'rebind'>
@@ -72,6 +72,8 @@ export function applyDeviceInput(world: Pick<SimWorld, 'usePart' | 'setBehaviorD
     case 'setForces': plc?.setForces(msg.forces); break
     case 'setDrivenTags': world.setBehaviorDrivenTags(msg.tags); break
     case 'usePart': world.usePart(msg.partId, msg.link); break
+    // Only the Rust world has a camera that reads. A project with a JavaScript part runs without one.
+    case 'cameraResult': break
     case 'writePlcVars': plc?.write(msg.values); break
     case 'controlMachinePlc': plc?.controlMachinePlc?.(msg.name, msg.action); break
     case 'setScanPeriod': plc?.setPeriod(msg.periodSec); break

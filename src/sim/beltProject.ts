@@ -142,8 +142,8 @@ const supported = new Map<string, Device>([
   ['93fc3ca387e6cff0638ffd90f48d12fe46fec0999e27a4aa09d252292241b44d', 'box'],
   ['c4f7a9261a2311ffa4299d4627fe516d621ccc113e52e8be970404850e963a10', 'box'],
   ['1100e300670a944fb3b1ef44c7806c130c96a131ea7fb1679e9f41a712507568', 'box'],
-  ['c0e0224ab527ee269a50b1a07e05c82c2bc798f32837e6cf53a8733e578e0e80', 'box'],
-  ['7be0e0385b7578a416f9fd8d696616f59d8131fe7f091a74a26276d870d2c3a5', 'boxFeed'],
+  ['6d0782bda9277aef3c097b451fbe818e06b114c88bd0b685a2ab3a32f82739f1', 'box'],
+  ['e3ae8aad81e837d18c83dad0d62f5cda683b5cbf83def5822edf3999890f922d', 'boxFeed'],
 ])
 
 export function mayCompile(signatures: readonly string[]) {

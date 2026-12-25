@@ -84,6 +84,7 @@ and building a part from a model.
 - [Collaborative editing](collab.md) - live rooms and invite links
 - [Live share](live-share.md) - follow a running simulation or watch a controller
 - [Live link](live-link.md) - connect a local program to the desktop editor
+- [Vision Camera](vision-camera.md) - read labels and find boxes from a camera in the scene
 - [Embedded viewer](../viewer/README.md) - replay the palletizing demo in a page or MCP app
 - [Agent tools](agent-tools.md) - what an AI agent may do to the open editor, over MCP
 

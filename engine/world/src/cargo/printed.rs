@@ -5,7 +5,7 @@ use crate::Tags;
 use oip_cargo_geometry::host::Label;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 /// The Box settings a printed code reads.
 const PARAMS: [&str; 9] = [
@@ -100,6 +100,20 @@ fn text(mark: &Value) -> String {
 }
 
 impl Printed {
+    /// The label a box shows by itself: a square on the middle of its top, most
+    /// of the shorter side and up to 200 mm. The view draws it from the
+    /// attribute, so it has no shape of its own.
+    pub(super) fn attribute(name: &str, text: Cow<str>, half: [f64; 3]) -> Arc<Self> {
+        let side = (1.2 * half[0].min(half[2])).min(0.2);
+        Arc::new(Self {
+            attribute: name.into(),
+            text: text.into_owned(),
+            label: super::geo::label(half, 0, [0.; 2], [side; 2], [0., 1.]),
+            key: String::new(),
+            shape: Value::Null,
+        })
+    }
+
     pub(super) fn new(spec: &Spec, half: [f64; 3], marks: Option<&Tags>) -> Option<Arc<Self>> {
         let code = spec.code.as_deref()?;
         let text = marks

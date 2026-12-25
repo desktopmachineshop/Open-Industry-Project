@@ -134,3 +134,16 @@ fn a_code_is_not_read_through_another_case() {
     ];
     assert_eq!(pass(cases, json!({}), 3), ["BESIDE"]);
 }
+
+#[test]
+fn a_serial_number_is_read_off_the_label_a_box_shows_by_itself() {
+    let feed = |code: Value| {
+        let product = json!({"length":0.4,"width":0.4,"height":HEIGHT,"boxesPerMinute":45,
+            "uniqueId":true,"idPrefix":"S","idDigits":2,"productSettings":code.to_string()});
+        vec![part("box-spawner", "feed", [-1., 1.5, 0.], product)]
+    };
+    let seen = pass(feed(json!({})), json!({}), 6);
+    assert_eq!(seen[..3], ["S01", "S02", "S03"]);
+    let front = pass(feed(with(code(""), "codeFace", "front")), json!({}), 6);
+    assert_eq!(front[..3], ["-", "-", "-"]);
+}

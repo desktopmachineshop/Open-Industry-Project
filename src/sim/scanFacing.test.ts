@@ -24,13 +24,14 @@ const deck = buildPackage(
 const HEIGHT = 0.3
 
 /** One case after another through the arch, 0.8 m apart. A case is its settings, and where it stands if not alone. */
-function scene(cases: { params: object; y?: number; z?: number; x?: number }[], scanner: object = {}) {
-  const res = validateScene({ version: SCENE_VERSION, packages: [deck, need('oip.box'), need('oip.barcode-scanner')], parts: [
+function scene(cases: { params: object; y?: number; z?: number; x?: number }[], scanner: object = {}, feed: object[] = []) {
+  const res = validateScene({ version: SCENE_VERSION, packages: [deck, need('oip.box'), need('oip.box-spawner'), need('oip.barcode-scanner')], parts: [
     { id: 'deck', type: 'part', packageId: 'acme.deck', position: [0, 1, 0], rotationY: 0, params: {} },
     ...cases.map(({ params, x, y, z }, i) => ({ id: 'box' + i, type: 'part', packageId: 'oip.box', rotationY: 0,
       position: [x ?? -0.6 - 0.8 * i, 1 + HEIGHT / 2 + (y ?? 0), z ?? 0], params: { length: 0.4, width: 0.4, height: HEIGHT, ...params } })),
     { id: 'scan', type: 'part', packageId: 'oip.barcode-scanner', position: [0, 0, 0], rotationY: Math.PI / 2, params: { width: 1.6, surfaceHeight: 1, clearance: 0.6,
       checkFacing: true, readTag: 'Read', noReadTag: 'Miss', countTag: 'Count', codeTag: 'Code', labelTag: 'Label', ...scanner } },
+    ...feed,
   ] })
   if (!res.ok) throw Error(res.errors.join('; '))
   return res.scene
@@ -90,6 +91,17 @@ describe('a scanner whose code must face the head', () => {
     expect(run([under, cover])).toEqual([null])
     // A cover beside the label leaves it in view.
     expect(run([code('BESIDE', { codeX: 0.12, codeWidth: 0.1 }), { ...cover, x: -0.74, params: { ...cover.params, length: 0.1 } }])).toEqual(['BESIDE'])
+  })
+
+  it('reads a serial number off the label a box shows by itself, and off the chosen one instead', () => {
+    const fed = (productSettings: object) => {
+      const w = new SimWorld(Contacts, scene([], {}, [{ id: 'feed', type: 'part', packageId: 'oip.box-spawner', position: [-1, 1.5, 0], rotationY: 0,
+        params: { length: 0.4, width: 0.4, height: HEIGHT, boxesPerMinute: 45, uniqueId: true, idPrefix: 'S', idDigits: 2, productSettings: JSON.stringify(productSettings) } }]))
+      try { return pass(w, 6).slice(0, 3) } finally { w.dispose() }
+    }
+    expect(fed({})).toEqual(['S01', 'S02', 'S03'])
+    expect(fed({ codeType: 'qr', codeFace: 'front' })).toEqual([null, null, null])
+    expect(fed({ cargoModel: 'softParcel' })).toEqual([null, null, null])
   })
 
   it('goes on from a checkpoint taken while an unread case is on the line', () => {

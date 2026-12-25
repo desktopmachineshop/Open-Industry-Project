@@ -270,7 +270,7 @@ function handlers(parallel?: ParallelExperiments) {
       const run = instance(args)
       const { input } = args
       if (!('metrics' in run)) {
-        if (input.type === 'fieldInput' || input.type === 'reloadPackage')
+        if (input.type === 'fieldInput' || input.type === 'reloadPackage' || input.type === 'cameraResult')
           throw new InvalidRequest('$.input', input.type + ' requires a linked plan')
         run.input(input)
       } else if (input.type === 'usePart' && 'link' in input && input.link !== undefined)

@@ -1,4 +1,4 @@
-import { placeLabel, type Label, type PrintedCodeType } from '../../core/codes/printedCode'
+import { attributeCode, placeLabel, type Label, type PrintedCodeType } from '../../core/codes/printedCode'
 import { cargoView, type CargoShapeRef } from '../../core/frame'
 import type { Vec3 } from '../../core/rig/rigPose'
 import { finish, FRONT, MODULES, RECEIVE, tiled, type Layer, type Surface } from './surface'
@@ -20,10 +20,12 @@ export interface Codes {
 
 export interface BoxCode { type: PrintedCodeType; text: string; place: Label }
 
-/** The code on a box, null for none. */
-export function boxCode(ref: CargoShapeRef | undefined, size: Vec3): BoxCode | null {
-  const code = ref && cargoView({ id: '', type: 'part', packageId: ref.packageId, position: [0, 0, 0], rotationY: 0, params: { ...ref.params } })?.code
-  return code?.text ? { type: code.type, text: code.text, place: placeLabel([size[0] / 2, size[1] / 2, size[2] / 2], code) } : null
+/** The code on a box, null for none: the one its settings ask for, else the attribute it shows by itself. */
+export function boxCode(ref: CargoShapeRef | undefined, size: Vec3, label: string | null): BoxCode | null {
+  const half: Vec3 = [size[0] / 2, size[1] / 2, size[2] / 2]
+  const code = label !== null ? attributeCode(half, label)
+    : ref && cargoView({ id: '', type: 'part', packageId: ref.packageId, position: [0, 0, 0], rotationY: 0, params: { ...ref.params } })?.code
+  return code?.text ? { type: code.type, text: code.text, place: placeLabel(half, code) } : null
 }
 
 /** Height of a label off the carton, enough for the depth buffer to tell them apart. */

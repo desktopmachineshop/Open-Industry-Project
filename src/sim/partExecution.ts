@@ -13,7 +13,7 @@ import { driveDeckEntries } from './deckDrive'
 import type { SimFlowFacts } from './flowFacts'
 import type { PilotCapsule } from './pilotCapsule'
 import type { RigDriver } from './rigDriver'
-import type { SensorRegistry } from './sensorRegistry'
+import { printedOn, type SensorRegistry } from './sensorRegistry'
 import type { LoadCells } from './loadCells'
 import type { BehaviorRecord, LiveBox } from './worldTypes'
 
@@ -304,7 +304,7 @@ export class PartExecution {
         inp.zoneMarks = zoneMarks
         inp.zoneMix = zoneMix
         const crossing = b.beamBoxes?.scanLine
-        const window = crossing?.code && zoneList?.find(z => z.name === 'read')
+        const window = crossing && printedOn(crossing) && zoneList?.find(z => z.name === 'read')
         inp.readCode = window ? attribute => sensors.readCode(window, crossing, attribute) : undefined
         inp.contacts = b.partId && this.deps.loadCells.has(b.partId) ? {} : undefined
         inp.weights = b.partId ? this.deps.loadCells.readingsOf(b.partId, inp.contacts) : undefined

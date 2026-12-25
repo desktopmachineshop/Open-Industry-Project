@@ -233,7 +233,7 @@ export function SettingsWindow({ store, state, initialTab = 'shortcuts', onClose
       case 'collaboration':
         return <LiveEditingGroup />
       case 'connections':
-        return <ConnectionsCategory />
+        return <ConnectionsCategory parts={state.scene.parts} />
       case 'graphics':
         return <GraphicsCategory store={store} state={state} />
       case 'keyboard':

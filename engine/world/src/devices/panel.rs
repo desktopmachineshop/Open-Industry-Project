@@ -1,12 +1,69 @@
 //! The reader and controls bind their field names once per placement.
 use super::*;
+use std::collections::VecDeque;
 
 #[derive(Clone)]
 pub(super) enum Panel {
     Button(Button),
     Tower(Tower),
     Scanner(Scanner),
-    Camera { tilt: Field, value: f64 },
+    Camera(Camera),
+}
+
+/// What a camera's reader found in one picture. The editor reads the picture
+/// off the simulation, so the result arrives as an input some steps later.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Picture {
+    /// Simulated seconds when the picture was taken.
+    taken: f64,
+    /// The labels that came into view, each named once.
+    #[serde(default)]
+    reads: Vec<String>,
+    /// How many boxes the picture shows.
+    #[serde(default)]
+    boxes: u32,
+    /// The box nearest the middle of the picture.
+    #[serde(default, rename = "box")]
+    nearest: Option<SeenBox>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct SeenBox {
+    x: f64,
+    y: f64,
+    angle: f64,
+    length: f64,
+    width: f64,
+    height: f64,
+    label: String,
+}
+
+/// Seconds the read pulse holds, and the least time it then rests. Labels read
+/// in the same picture follow one another, so every one makes an edge.
+const READ_ON: f64 = 0.1;
+const READ_OFF: f64 = 0.1;
+/// Reads that wait for their pulse. A full queue drops the oldest.
+const READ_QUEUE: usize = 256;
+
+#[derive(Clone)]
+pub(super) struct Camera {
+    tilt: Field,
+    angle: f64,
+    waiting: VecDeque<String>,
+    pulse: f64,
+    label: String,
+    code: f64,
+    count: f64,
+    pictures: f64,
+    age: f64,
+    boxes: u32,
+    nearest: SeenBox,
+    texts: [Field; 2],
+    flags: [Field; 2],
+    counts: [Field; 4],
+    sizes: [Field; 7],
 }
 
 #[derive(Clone)]
@@ -89,14 +146,38 @@ impl Panel {
                 })
             }
             ("camera", "") => {
-                let mut data = [number(&cfg["rig"]["params"]["tiltDeg"]), 0.];
+                let params = &cfg["rig"]["params"];
+                let mut data = [number(&params["tiltDeg"]), 0.];
                 if !builtin::step(7, &mut data) {
                     return Err("Invalid camera tilt".into());
                 }
-                Self::Camera {
+                let tag = |name: &str| Field::from(key(params, name));
+                Self::Camera(Camera {
                     tilt: Field::from("tilt"),
-                    value: data[1],
-                }
+                    angle: data[1],
+                    waiting: VecDeque::new(),
+                    pulse: 0.,
+                    label: String::new(),
+                    code: 0.,
+                    count: 0.,
+                    pictures: 0.,
+                    age: 0.,
+                    boxes: 0,
+                    nearest: SeenBox::default(),
+                    texts: ["labelTag", "boxLabelTag"].map(tag),
+                    flags: ["readTag", "boxTag"].map(tag),
+                    counts: ["codeTag", "countTag", "boxCountTag", "pictureTag"].map(tag),
+                    sizes: [
+                        "boxXTag",
+                        "boxYTag",
+                        "boxAngleTag",
+                        "boxLengthTag",
+                        "boxWidthTag",
+                        "boxHeightTag",
+                        "ageTag",
+                    ]
+                    .map(tag),
+                })
             }
             ("button" | "camera", _) => return Err("Conflicting reader and control".into()),
             (_, "tower") => Self::Tower(Tower {
@@ -149,6 +230,12 @@ impl Panel {
         }
     }
 
+    pub(super) fn see(&mut self, picture: Picture, now: f64) {
+        if let Self::Camera(c) = self {
+            c.see(picture, now);
+        }
+    }
+
     pub(super) fn can_operate(&self) -> bool {
         matches!(self, Self::Tower(_) | Self::Button(_))
     }
@@ -164,7 +251,7 @@ impl Panel {
     ) -> Result<bool, String> {
         match self {
             Self::Button(b) => b.tick(dt, used, frame, bus)?,
-            Self::Camera { tilt, value } => tilt.set(&mut frame.joints, *value),
+            Self::Camera(c) => c.tick(dt, frame),
             Self::Tower(t) => {
                 let manual = !t.command.driven();
                 let raw = if manual {
@@ -181,6 +268,51 @@ impl Panel {
             Self::Scanner(s) => return Ok(s.tick(plan, frame, dt, sensors)),
         }
         Ok(false)
+    }
+}
+
+impl Camera {
+    fn see(&mut self, picture: Picture, now: f64) {
+        self.pictures += 1.;
+        self.age = (now - picture.taken).max(0.);
+        self.boxes = picture.boxes;
+        self.nearest = picture.nearest.unwrap_or_default();
+        self.waiting.extend(picture.reads);
+        while self.waiting.len() > READ_QUEUE {
+            self.waiting.pop_front();
+        }
+    }
+
+    fn tick(&mut self, dt: f64, frame: &mut Frame) {
+        self.tilt.set(&mut frame.joints, self.angle);
+        // Half a step of tolerance, so rounding cannot stretch the pulse.
+        self.pulse = (self.pulse - dt).max(0.);
+        if self.pulse < dt * 0.5
+            && let Some(read) = self.waiting.pop_front()
+        {
+            self.code = scanner_mark(&Value::String(read), &mut self.label);
+            self.count += 1.;
+            self.pulse = READ_ON + READ_OFF;
+        }
+        if self.pictures > 0. {
+            self.age += dt;
+        }
+        let tags = &mut frame.tags;
+        let [label, box_label] = &mut self.texts;
+        label.text(tags, &self.label);
+        box_label.text(tags, &self.nearest.label);
+        let [read, present] = &mut self.flags;
+        read.set(tags, self.pulse > READ_OFF + dt * 0.5);
+        present.set(tags, self.boxes > 0);
+        let counts = [self.code, self.count, f64::from(self.boxes), self.pictures];
+        for (tag, value) in self.counts.iter_mut().zip(counts) {
+            tag.set(tags, value);
+        }
+        let b = &self.nearest;
+        let sizes = [b.x, b.y, b.angle, b.length, b.width, b.height, self.age];
+        for (tag, value) in self.sizes.iter_mut().zip(sizes) {
+            tag.set(tags, value);
+        }
     }
 }
 
@@ -325,4 +457,58 @@ fn scanner_marks_keep_the_printed_label_and_a_finite_numeric_code() {
     scanner_mark(&Value::from(format!("a{full}")), &mut label);
     assert_eq!(label, format!("a{}", "📦".repeat(511)));
     assert_eq!(scanner_mark(&Value::from("9".repeat(512)), &mut label), 0.);
+}
+
+#[test]
+fn a_camera_gives_each_label_its_own_pulse_and_ages_the_picture() {
+    let cfg = json!({"kind":"camera","rig":{"params":{
+        "tiltDeg":0,"readTag":"Read","labelTag":"Label","codeTag":"Code","countTag":"Count",
+        "boxTag":"Box","boxCountTag":"Boxes","boxXTag":"X","boxLabelTag":"BoxLabel",
+        "pictureTag":"Pictures","ageTag":"Age"}}});
+    let mut camera = Device::new(&cfg).unwrap();
+    let mut frame = Frame::default();
+    let dt = 1. / 60.;
+    let none = Tags::new();
+    let mut step = |camera: &mut Device, frame: &mut Frame| {
+        camera.tick(frame, dt, &none, &none, &none, &none).unwrap();
+    };
+    step(&mut camera, &mut frame);
+    assert_eq!(frame.tags["Read"], false);
+    assert_eq!(frame.tags["Pictures"], 0.);
+    assert_eq!(frame.tags["Age"], 0.);
+
+    let picture = json!({"taken":1.0,"reads":["0042","BOX-7"],"boxes":2,
+        "box":{"x":0.25,"y":0,"angle":30,"length":0.6,"width":0.4,"height":0.3,"label":"BOX-7"}});
+    camera.see(serde_json::from_value(picture).unwrap(), 1.05);
+    let mut reads = Vec::new();
+    let mut high = 0;
+    let mut last = false;
+    for _ in 0..60 {
+        step(&mut camera, &mut frame);
+        let read = frame.tags["Read"] == true;
+        if read && !last {
+            reads.push((frame.tags["Label"].clone(), frame.tags["Code"].clone()));
+        }
+        high += usize::from(read);
+        last = read;
+    }
+    assert_eq!(
+        reads,
+        [(json!("0042"), json!(42.)), (json!("BOX-7"), json!(0.))]
+    );
+    // Each pulse holds 0.1 s, which is six steps.
+    assert_eq!(high, 12);
+    assert_eq!(frame.tags["Count"], 2.);
+    assert_eq!(frame.tags["Boxes"], 2.);
+    assert_eq!(frame.tags["Box"], true);
+    assert_eq!(frame.tags["X"], 0.25);
+    assert_eq!(frame.tags["BoxLabel"], "BOX-7");
+    // Taken at 1 s, received at 1.05 s, and one second of steps since.
+    assert!((frame.tags["Age"].as_f64().unwrap() - 1.05).abs() < 1e-9);
+
+    camera.see(serde_json::from_value(json!({"taken":2.05})).unwrap(), 2.05);
+    step(&mut camera, &mut frame);
+    assert_eq!(frame.tags["Box"], false);
+    assert_eq!(frame.tags["BoxLabel"], "");
+    assert_eq!(frame.tags["Count"], 2.);
 }

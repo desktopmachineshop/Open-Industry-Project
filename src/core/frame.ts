@@ -1,5 +1,5 @@
 import type { SquashEdges } from './rig/rigSquash'
-import { printedCode, type PrintedCode } from './codes/printedCode'
+import { LABEL_MARK, printedCode, type PrintedCode } from './codes/printedCode'
 import { motionTrig, portableMath } from './motionTrig'
 import { fitLoad, wrapAnchor } from './cargoWrap'
 import type { WrapBody } from './cargoWrap'
@@ -666,6 +666,17 @@ export interface BoxFrame {
   /** what each key in `shapes` is: the product and params it was made from, so the view draws a part's own visual and
    *  the editor makes a selected spawned body that part. Every key this run has used, not only this frame's. */
   shapeRefs?: Readonly<Record<string, CargoShapeRef>>
+  /** length count; the attribute each box shows by itself (codes/printedCode.ts LABEL_MARK), null for a box without
+   *  one and for a box with a code chosen in its settings, which is in its shape reference. Absent when no box has
+   *  one. Read-only, shared like partIds. */
+  labels?: readonly (string | null)[]
+}
+
+/** The label a box with these attributes carries, or null. */
+export function cargoLabel(kind: number, marks: Readonly<Record<string, CargoMarkValue>>): string | null {
+  const code = kind === CARGO_KIND_BOX ? marks[LABEL_MARK] : undefined
+  if (typeof code === 'number') return String(code)
+  return typeof code === 'string' && code.trim() ? code : null
 }
 
 /** A cargo body's own shape, as the view draws it: the part it is and the params it was made with. */
@@ -760,6 +771,7 @@ function authoredFrame(parts: readonly PartInstance[], loads?: WrappedLoads): Bo
   // a body with its own shape (core/cargoBody.ts): its key, and what the key is, for the view's batch
   let shapes: (string | null)[] | undefined
   let shapeRefs: Record<string, CargoShapeRef> | undefined
+  let labels: (string | null)[] | undefined
   for (let i = 0; i < count; i++) {
     const { part, view, owner } = cargo[i]!
     if (part.type === 'part') {
@@ -768,6 +780,8 @@ function authoredFrame(parts: readonly PartInstance[], loads?: WrappedLoads): Bo
       shapes[i] = key
       ;(shapeRefs ??= {})[key] ??= { packageId: part.packageId, params: view.body ? view.body.params : (part.params as Record<string, ParamValue>) }
     }
+    const label = view.code ? null : cargoLabel(view.kind, view.attributes)
+    if (label !== null) (labels ??= new Array<string | null>(count).fill(null))[i] = label
     const p3 = i * 3
     ids[i] = authoredCargoId(part.id)
     partIds[i] = owner ?? part.id
@@ -786,7 +800,7 @@ function authoredFrame(parts: readonly PartInstance[], loads?: WrappedLoads): Bo
     colors[p3 + 2] = b
   }
   const dressings = unitDressings(parts, { count, ids, positions, quats, halfExtents, kinds, caps, partIds }, kids, loads)
-  return { count, ids, positions, quats, halfExtents, colors, kinds, caps, partIds, simTime: 0, ...(dressings.length ? { dressings } : {}), ...(shapes && shapeRefs ? { shapes, shapeRefs } : {}) }
+  return { count, ids, positions, quats, halfExtents, colors, kinds, caps, partIds, simTime: 0, ...(dressings.length ? { dressings } : {}), ...(shapes && shapeRefs ? { shapes, shapeRefs } : {}), ...(labels ? { labels } : {}) }
 }
 
 /** Reuse the immutable shape and identity columns during a drag. The generated

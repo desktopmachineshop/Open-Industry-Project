@@ -152,6 +152,8 @@ The primary ones:
 | meshoptimizer simplifier (USD import's reduced detail, a lazy chunk; Copyright Arseny Kapoulkine) | MIT |
 | @bwip-js/generic (encodes the QR, Data Matrix, Code 128 and GS1-128 codes printed on boxes, a lazy chunk. Its encoders are translated from Barcode Writer in Pure PostScript, Copyright Terry Burton) | MIT |
 | yaml (the YAML files a xacro robot description reads, a lazy chunk) | ISC |
+| zxing-wasm (reads QR labels in a Vision Camera's picture, a lazy worker chunk; Copyright 2023 Ze-Zheng Wu) | MIT |
+| zxing-cpp, compiled to WebAssembly inside zxing-wasm | Apache-2.0 |
 
 This list covers the primary redistributed runtime dependencies (the generated
 file has all of them); build-only tooling is not bundled into the shipped artifact.

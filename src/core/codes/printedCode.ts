@@ -56,6 +56,16 @@ export function printing(code: PrintedCode | undefined, marks: Params | undefine
   return value === undefined ? code : { ...code!, text: String(value) }
 }
 
+/** The attribute a box shows by itself, as a QR Code on the middle of its top, when no code is chosen for it. The
+ *  engine reads it by this name too (engine/world/src/cargo.rs). */
+export const LABEL_MARK = 'code'
+
+/** That label on a box with these half extents: most of the shorter side of the top, up to 200 mm. */
+export function attributeCode(half: readonly [number, number, number], text: string): PrintedCode {
+  const side = Math.min(0.2, 1.2 * Math.min(half[0], half[2]))
+  return { type: 'qr', attribute: LABEL_MARK, text, face: 0, at: [0, 0], size: [side, side], turn: 0 }
+}
+
 /** What identifies a box to the view includes what is printed on it. */
 export const codedParams = <P extends Params>(params: P, code: PrintedCode | undefined): P =>
   !code?.text || params.codeText === code.text ? params : { ...params, codeText: code.text }

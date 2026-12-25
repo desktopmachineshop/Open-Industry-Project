@@ -54,7 +54,7 @@ function compatibilityReason(start: Start, commands: MainToWorker[]): Compatibil
     switch (c.type) {
       case 'recordWatch': case 'traceTags': return true
       case 'flowBreakpoints': return nativeBreakpoints(c.config)
-      case 'setDrivenTags': return true
+      case 'setDrivenTags': case 'cameraResult': return true
       case 'usePart': case 'dispense': {
         // A deferred input arrives before Rust publishes the live device table.
         const part = start.scene.parts.find(p => p.id === c.partId)
@@ -204,7 +204,7 @@ function supported(message: MainToWorker, { plc, writableScalars, writableArrays
     case 'freezeBody': return true
     case 'adopt': case 'moveBody': case 'holdBody': case 'setHoldTarget':
     case 'setPilotBody': case 'grabBody': case 'setGrabbedPose': case 'releaseBody': return !guided || editable
-    case 'setDrivenTags': return true
+    case 'setDrivenTags': case 'cameraResult': return true
     case 'forceTag': return canWrite(message.name, message.value)
     case 'setForces': return plc && Object.entries(message.forces).every(([name, value]) => canHold(name, value))
     case 'writePlcVars': return plc && Object.entries(message.values).every(([name, value]) => canWrite(name, value))

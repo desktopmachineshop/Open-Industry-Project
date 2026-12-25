@@ -230,7 +230,12 @@ white label. Set **Code** under **Printed code** on a placed Box, or in the
 item of any product a serial number of its own as an attribute, and the label
 prints it when both name the same attribute (`code` by default).
 
-- **Text.** A label shows the value its box has for **Prints attribute** at the
+With **Code** at None, a rigid box whose `code` attribute has a value still shows
+it: a QR Code on the middle of its top, over 60% of the shorter side and up to
+200 mm. This label follows the attribute during the run. Boxes that a scene in
+compatibility mode makes do not show it.
+
+- **Text.** A label with a chosen code shows the value its box has for **Prints attribute** at the
   moment the box is made. **Text** supplies that value unless the Spawner gives
   another. A mark that changes later does not print the label again. A box with
   no value, or one the code cannot hold, has no label, and the Problems panel
@@ -259,7 +264,8 @@ prints it when both name the same attribute (`code` by default).
   is selected during a run and kept still has its code. Each box with its own text
   has its own entry, which goes away with the box.
 - **Scanning.** A Barcode Scanner reads the attribute whichever way the box is
-  turned. With **Code must face the head** on, it reads the label instead. The
+  turned. With **Code must face the head** on, it reads the label instead, chosen
+  or shown by itself. The
   middle of the label has to be in the read zone, the label has to face the head
   within 60 degrees, and nothing may stand between them. The head is over the
   middle of the conveyor and looks down. An item that leaves the scan line unread

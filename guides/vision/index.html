@@ -113,7 +113,7 @@
         <ul class="dash">
           <li>The desktop app on Windows, Linux or macOS. A browser tab cannot serve the pictures.</li>
           <li>Python 3 on the same computer, with the packages below.</li>
-          <li>For software that only takes an RTSP address: FFmpeg and an RTSP server, as in <a href="#rtsp">step 6</a>.</li>
+          <li>Software that takes an RTSP address needs no script for the pictures. See <a href="#rtsp">step 6</a>.</li>
         </ul>
         <pre class="code" translate="no" data-copy><code>python -m pip install requests opencv-python asyncua</code></pre>
 
@@ -150,7 +150,7 @@
           </table>
         </div>
         <p>
-          The camera has no tag. Its settings are in the Inspector: <span class="ui">Height (m)</span>,
+          The script does the looking, so the camera needs no tag. Its settings are in the Inspector: <span class="ui">Height (m)</span>,
           <span class="ui">Reach (m)</span> and <span class="ui">Tilt (°)</span> aim it, and the
           <span class="ui">Camera</span> group holds the field of view, the picture size and the frame rate. The defaults
           suit this example.
@@ -279,42 +279,37 @@ python vision.py</code></pre>
       <div class="wrap">
         <h2>6. Send the pictures over RTSP</h2>
         <p>
-          The app does not serve RTSP or WebRTC. It serves a Motion JPEG feed over HTTP that needs the token in a header,
-          to programs on the same computer only. For vision software that takes an RTSP address, or runs on another
-          computer, use FFmpeg to pass the feed to an RTSP server such as
-          <a href="https://github.com/bluenviron/mediamtx" target="_blank" rel="noopener noreferrer">MediaMTX</a>.
+          Many vision packages take the address of a network camera instead of a script. The app serves each colour
+          camera of the scene at such an address, as Motion JPEG over RTSP, while the Live link is on.
         </p>
         <ol class="steps">
-          <li>Install <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">FFmpeg</a> so that <code>ffmpeg</code> runs in a terminal, and start MediaMTX with its default settings.</li>
           <li>
-            Save this as <code>rtsp.py</code> and start it with <code>OIP_LIVE</code> set as in step 5:
-            <pre class="code" translate="no" data-copy><code>import os
-import subprocess
-
-import requests
-
-url, token = os.environ["OIP_LIVE"].split("#")
-header = {"Authorization": "Bearer " + token}
-reply = requests.get(f"{url}/v1/cameras", headers=header, timeout=10)
-reply.raise_for_status()
-camera = requests.utils.quote(reply.json()["cameras"][0]["id"], safe="")
-
-subprocess.run([
-    "ffmpeg",
-    "-headers", f"Authorization: Bearer {token}\r\n",
-    "-use_wallclock_as_timestamps", "1",
-    "-f", "mpjpeg", "-i", f"{url}/v1/cameras/{camera}/feed",
-    "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-    "-pix_fmt", "yuv420p", "-g", "15",
-    "-f", "rtsp", "-rtsp_transport", "tcp", "rtsp://127.0.0.1:8554/camera",
-], check=True)</code></pre>
+            Open <span class="ui">Settings &gt; Connections</span>. Under <span class="ui">Live link</span>, each camera has
+            a row such as <span class="ui">Vision Camera video</span>. Choose <span class="ui">Copy</span> there.
           </li>
-          <li>Open <code>rtsp://127.0.0.1:8554/camera</code> in the vision software. From another computer, use this computer's address.</li>
+          <li>
+            Give the address to the vision software. It looks like this, with the token as the password:
+            <pre class="code" translate="no"><code>rtsp://oip:&lt;token&gt;@127.0.0.1:5191/&lt;camera&gt;/eye</code></pre>
+          </li>
+          <li>
+            When the software has fields of its own for a user and a password, enter <code>oip</code> and the token there,
+            and leave <code>oip:&lt;token&gt;@</code> out of the address.
+          </li>
         </ol>
         <p>
           The result still comes back over OPC UA. For a client on another computer, tick
           <span class="ui">Reachable from the network</span> in the OPC UA server section.
         </p>
+        <h3>From another computer</h3>
+        <p>
+          The app answers programs on the same computer only. To pass a camera on, start an RTSP server such as
+          <a href="https://github.com/bluenviron/mediamtx" target="_blank" rel="noopener noreferrer">MediaMTX</a> on the
+          computer with the app, and send it the stream with
+          <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">FFmpeg</a>. Put the copied
+          address in place of <code>ADDRESS</code>:
+        </p>
+        <pre class="code" translate="no" data-copy><code>ffmpeg -rtsp_transport tcp -i "ADDRESS" -c copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/camera</code></pre>
+        <p>The other computer then opens <code>rtsp://&lt;address of this computer&gt;:8554/camera</code>.</p>
         <div class="note">
           <p>
             MediaMTX's default settings let anyone who can reach this computer watch the stream, and the app's OPC UA
@@ -323,8 +318,8 @@ subprocess.run([
           </p>
         </div>
         <p class="sub">
-          H.264 compression loses detail and adds delay. When your software can take single pictures over HTTP, use the
-          <code>frame</code> request of step 4, with <code>?format=png</code> for a lossless one.
+          JPEG loses some detail. When your software can take single pictures over HTTP, use the <code>frame</code>
+          request of step 4, with <code>?format=png</code> for a lossless one.
         </p>
       </div>
     </section>
@@ -359,7 +354,8 @@ subprocess.run([
       <div class="wrap">
         <h2>Depth, timing and lost connections</h2>
         <ul class="dash">
-          <li><b>Depth:</b> tick <span class="ui">Depth camera</span> in the camera's settings and each picture is a 16-bit PNG of distances in millimetres. Read those with <code>frame</code>. The RTSP example is for colour pictures.</li>
+          <li><b>Without a script:</b> the camera reads QR labels and finds boxes by itself. Name a tag in its <span class="ui">Codes</span> or <span class="ui">Boxes</span> settings, and the PLC program reads it like any other input. This works in the browser too.</li>
+          <li><b>Depth:</b> tick <span class="ui">Depth camera</span> in the camera's settings and each picture is a 16-bit PNG of distances in millimetres. Read those with <code>frame</code>. RTSP carries colour pictures only.</li>
           <li><b>Timing:</b> the camera's frame rate is real time, not simulated time. <code>X-OIP-Time</code> gives the simulated time a picture shows. For a repeatable test, pause the simulation before you take a picture.</li>
           <li><b>Lost connections:</b> if the script ends, <code>BoxSeen</code> keeps its last value. For a line that must stop when its vision system fails, have the script count up a second variable and let the program stop the belt when the count stands still.</li>
         </ul>
@@ -379,6 +375,9 @@ subprocess.run([
 
           <dt>The Live link refuses the connection.</dt>
           <dd>It is off, or the script runs on another computer or inside a container or virtual machine. The Live link only answers programs on the same computer.</dd>
+
+          <dt>Settings shows no address for a camera.</dt>
+          <dd>Depth cameras have none. When the <span class="ui">Camera video</span> row says that another program uses port 5191, close that program and turn the Live link off and on.</dd>
 
           <dt>The script prints nothing after Play.</dt>
           <dd>The program is not running here, so its variables take no writes. Look for an error in the PLC panel, and check that <span class="ui">Runs on</span> in Controller Properties is <b>This simulator</b>.</dd>

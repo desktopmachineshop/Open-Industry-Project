@@ -75,7 +75,7 @@ oip ProductSpawner {
   };
   param uniqueId: bool = false {
     label: "Unique ID", group: "Unique ID",
-    desc: "Give every item a serial number of its own, as an attribute that a scanner can read. To print it on a box, choose a Code under Product. Every run gives the same numbers in the same order."
+    desc: "Give every item a serial number of its own, as an attribute that a scanner can read. A box shows the attribute named code as a QR Code on its top. For another code, place or size, choose a Code under Product. Every run gives the same numbers in the same order."
   };
   param idAttribute: string = "code" {
     label: "Attribute", group: "Unique ID", visibleWhen: { param: "uniqueId", is: true },

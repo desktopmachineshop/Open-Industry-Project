@@ -395,6 +395,7 @@ fn validate(v: &Value, allow_empty_checks: bool) -> Result<()> {
                                 | "holdBody"
                                 | "setHoldTarget"
                                 | "setPilotBody"
+                                | "cameraResult"
                         )
                     ) =>
                 {
