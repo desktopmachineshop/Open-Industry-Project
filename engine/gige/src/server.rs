@@ -632,6 +632,7 @@ impl Shared {
 mod tests {
     use super::*;
     use crate::{Picture, PixelFormat, Pixels, Settings, device::{reg, std_reg}};
+    use std::sync::Barrier;
 
     /// Each picture is one shade brighter than the one before.
     struct Shades(AtomicU32);
@@ -780,26 +781,35 @@ mod tests {
         assert_eq!(c.block().unwrap(), 1);
     }
 
-    /// Each picture takes three times as long as there is between two of them.
+    /// Each picture is held until three are being taken, so the stream stops if they do not overlap.
     #[test]
     fn slow_pictures_overlap_and_leave_in_order() {
-        struct Slow(AtomicU32);
+        struct Slow(AtomicU32, Barrier);
         impl Source for Slow {
             fn picture(&self, _: u32) -> Result<Picture, String> {
                 let n = self.0.fetch_add(1, Ordering::Relaxed);
+                self.1.wait();
                 // The later ones are sooner ready than the ones before them.
-                thread::sleep(Duration::from_millis([75, 60, 45][n as usize % 3]));
+                thread::sleep(Duration::from_millis([20, 10, 0][n as usize % 3]));
                 Ok(Picture { width: 64, height: 64, pixels: Pixels::Rgba(vec![n as u8; 64 * 64 * 4]) })
             }
         }
-        let c = Client::with(Slow(AtomicU32::new(0)), |s| s.fps = 40.0);
+        let c = Client::with(Slow(AtomicU32::new(0), Barrier::new(3)), |s| s.fps = 40.0);
+        c.write(reg::MODE, 2);
+        c.write(reg::FRAME_COUNT, 30);
         c.write(reg::START, 1);
-        let began = Instant::now();
+        let mut last = 0;
         for n in 1..=30 {
-            assert_eq!(c.block().unwrap(), n);
+            let (block, time) = loop {
+                let (block, packet, bytes) = c.packet().unwrap();
+                if packet == 0 {
+                    break (block, u64::from_be_bytes(bytes[12..20].try_into().unwrap()));
+                }
+            };
+            assert_eq!(block, n);
+            assert!(time > last, "picture {n} was begun at {time}, and the one before it at {last}");
+            last = time;
         }
-        // One at a time would take 1.8 s.
-        assert!(began.elapsed() < Duration::from_millis(1300), "{:?}", began.elapsed());
     }
 
     #[test]
