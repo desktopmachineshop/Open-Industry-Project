@@ -70,7 +70,10 @@ function entry(hive) {
   const found = spawnSync('reg', ['query', `${hive}\\${UNINSTALL}`, '/s', '/f', 'Open Industry Project', '/d'], { encoding: 'utf8' })
   const key = found.stdout.split(/\r?\n/).find(line => line.startsWith('HKEY_'))?.trim()
   if (!key) return
-  const value = name => new RegExp(`${name}\\s+REG_SZ\\s+(.+)`).exec(execFileSync('reg', ['query', key, '/v', name], { encoding: 'utf8' }))?.[1].trim()
+  const { status, stdout } = spawnSync('reg', ['query', key], { encoding: 'utf8' })
+  // The uninstaller can remove the key between the two calls.
+  if (status !== 0) return
+  const value = name => new RegExp(`^\\s*${name}\\s+REG_SZ\\s+(.+)`, 'm').exec(stdout)?.[1].trim()
   return { version: value('DisplayVersion'), remove: /^"([^"]+)"/.exec(value('QuietUninstallString'))[1] }
 }
 
