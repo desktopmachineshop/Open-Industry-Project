@@ -17,14 +17,21 @@ struct Controller {
     definition: &'static str,
 }
 
-/// Spawner settings that an older copy of the part does not have.
-const ADDED_FEED: [&str; 6] = [
+/// Spawner and scanner settings that an older copy of the part does not have.
+const ADDED: [&str; 13] = [
     "releaseFrom",
     "areaLength",
     "areaWidth",
     "arrangement",
     "orientation",
     "perRelease",
+    "uniqueId",
+    "idAttribute",
+    "idPrefix",
+    "idStart",
+    "idDigits",
+    "checkFacing",
+    "noReadTag",
 ];
 
 const CONTROLLERS: &[Controller] = &[
@@ -99,13 +106,16 @@ const CONTROLLERS: &[Controller] = &[
         fields: &[
             (
                 "number",
-                "boxesPerMinute length width height mass turn turnSpread areaLength areaWidth perRelease",
+                "boxesPerMinute length width height mass turn turnSpread areaLength areaWidth perRelease idStart idDigits",
             ),
             (
                 "boolean",
-                "fixedRate randomColors randomSize disable keepSpacing",
+                "fixedRate randomColors randomSize disable keepSpacing uniqueId",
             ),
-            ("string", "product productSettings mixAttribute mixValues"),
+            (
+                "string",
+                "product productSettings mixAttribute mixValues idAttribute idPrefix",
+            ),
             ("color", "boxColor boxColors"),
             ("enum", "release releaseFrom arrangement orientation"),
             ("partRef", "conveyorId"),
@@ -184,9 +194,9 @@ const CONTROLLERS: &[Controller] = &[
         fields: &[
             ("number", "width surfaceHeight clearance readDepth"),
             ("string", "codeMark"),
-            ("boolean", "showBeam"),
+            ("boolean", "showBeam checkFacing"),
             ("color", "beamColor"),
-            ("out:BOOL", "readTag"),
+            ("out:BOOL", "readTag noReadTag"),
             ("out:DINT", "countTag codeTag"),
             ("out:STRING", "labelTag"),
         ],
@@ -403,8 +413,8 @@ impl Compiler<'_> {
             if !tools && TOOL.split(' ').any(|t| t == name) {
                 continue;
             }
-            // A project can hold a copy of the spawner from before these settings.
-            if ADDED_FEED.contains(&name) && !self.params.contains_key(name) {
+            // A project can hold a copy of the part from before these settings.
+            if ADDED.contains(&name) && !self.params.contains_key(name) {
                 continue;
             }
             let ty = match &columns {

@@ -329,6 +329,29 @@ describe('live frame wire', () => {
     expect(dec.frame().dressings).toBeUndefined()
   })
 
+  it('drops the shape refs of cargo that has gone, and sends one again when it comes back', () => {
+    const enc = new LiveFrameEncoder()
+    const dec = new LiveFrameDecoder()
+    // The table a frame comes with can still name cargo that has gone.
+    const refs: NonNullable<BoxFrame['shapeRefs']> = Object.fromEntries(
+      Array.from({ length: 600 }, (_, i) => ['box:' + i, { packageId: 'oip.box', params: { codeText: String(i) } }]))
+    const at = (ids: number[], time: number, shape = (id: number) => 'box:' + (id - 1)) =>
+      frameOf(ids.map(id => ({ id, pos: [0, 0, 0] as [number, number, number], shape: shape(id) })), time, { shapeRefs: refs })
+    let most = 0
+    for (let n = 0; n < 500; n++) {
+      const frame = at(Array.from({ length: 10 }, (_, i) => n + i + 1), n / 20)
+      dec.apply(enc.encode(frame))
+      most = Math.max(most, Object.keys(dec.frame().shapeRefs!).length)
+      for (const key of frame.shapes!) expect(dec.frame().shapeRefs![key!]).toEqual(refs[key!])
+    }
+    expect(most).toBeLessThan(100)
+    dec.apply(enc.encode(at([700], 30, () => 'box:3')))
+    expect(dec.frame().shapeRefs!['box:3']).toEqual(refs['box:3'])
+    const late = new LiveFrameDecoder()
+    late.apply(enc.snapshot())
+    expect(late.frame().shapeRefs).toEqual(dec.frame().shapeRefs)
+  })
+
   it('refuses a delta that skips one, and starts over from a snapshot', () => {
     const enc = new LiveFrameEncoder()
     const dec = new LiveFrameDecoder()

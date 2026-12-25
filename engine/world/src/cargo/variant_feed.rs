@@ -25,6 +25,16 @@ struct Settings {
     #[serde(default)]
     tumble: bool,
     area: Option<Area>,
+    ids: Option<Serial>,
+}
+
+/// The number each item gets, as text. The first of a run gets `start`.
+#[derive(Clone, Deserialize)]
+struct Serial {
+    attribute: String,
+    prefix: String,
+    start: u64,
+    digits: usize,
 }
 
 /// A release of several items at once, or over an area.
@@ -63,6 +73,7 @@ pub(super) struct Variation {
     data: [f64; HEADER + 8 * STRIDE],
     colors: Vec<[f64; 3]>,
     marks: Vec<Option<Arc<Tags>>>,
+    ids: Option<Serial>,
 }
 
 impl From<Settings> for Variation {
@@ -93,6 +104,7 @@ impl From<Settings> for Variation {
                 .into_iter()
                 .map(|m| (!m.is_empty()).then(|| Arc::new(m)))
                 .collect(),
+            ids: settings.ids,
         }
     }
 }
@@ -185,6 +197,15 @@ impl Variation {
                 }
                 none => *none = Some(Arc::clone(label)),
             }
+        }
+        if let Some(ids) = &self.ids {
+            // Items that wait for room are counted once placed. The others
+            // of this step are already in the total.
+            let offered = if self.waits() { 0. } else { self.data[21] };
+            let n = ids.start + (self.data[19] - offered) as u64 + index as u64;
+            let id = format!("{}{n:0width$}", ids.prefix, width = ids.digits);
+            let marks = item.marks.get_or_insert_default();
+            Arc::make_mut(marks).insert(ids.attribute.clone(), id.into());
         }
         item.yaw = row[2];
         if self.data[13] != 0. {

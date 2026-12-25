@@ -1,6 +1,6 @@
 use crate::{
     Tags,
-    cargo::{Cargo, Holder, Product},
+    cargo::{Cargo, Holder, Product, printed::Printed},
 };
 use oip_cargo_geometry::host as geo;
 use oip_contact::bridge;
@@ -137,6 +137,14 @@ pub struct Sensors {
     pub scanned: u32,
     #[serde(skip)]
     pub machine: MachineSensors,
+    /// Set for a scanner that reads a code only while its head can see it.
+    #[serde(skip)]
+    pub(super) facing: bool,
+    /// The item on the scan line, and the code on it if the head sees it.
+    #[serde(skip)]
+    pub(super) item: Option<u32>,
+    #[serde(skip)]
+    pub(super) code: Option<Arc<Printed>>,
 }
 
 #[derive(Clone, Default)]
@@ -550,6 +558,8 @@ impl Sensors {
         self.station.clear();
         self.mouth.clear();
         self.read = None;
+        self.item = None;
+        self.code = None;
         self.banks.fill(None);
         self.flex = 0;
         self.machine = MachineSensors::default();
@@ -666,7 +676,46 @@ impl Sensors {
                 }
             });
         }
+        if self.facing
+            && let Some(row) = self.read
+        {
+            self.item = Some(cargo.boxes[row].id);
+            self.code = self.sight(world, row, cargo, grid);
+        }
         self
+    }
+
+    /// The code on this item, if it is in the read zone, faces the head and
+    /// has nothing in front of it.
+    fn sight(&self, world: usize, row: usize, cargo: &Cargo, grid: &Grid) -> Option<Arc<Printed>> {
+        let item = &cargo.boxes[row];
+        let code = item.printed.as_ref()?;
+        let zone = self.zones.iter().find(|z| z.name == "read")?;
+        let [x, y, z, a, b, c, d] = item.pose.map(f64::from);
+        let zone = geo::ReadZone {
+            center: [zone.cx, zone.cy, zone.cz],
+            half: [zone.hx, zone.hy, zone.hz],
+            yaw: [zone.cos, zone.sin],
+            inv: zone.inv,
+        };
+        let pose = geo::Pose {
+            p: [x, y, z],
+            q: [a, b, c, d],
+        };
+        let geo::Sight { origin, dir, range } = geo::sight(&zone, pose, &code.label)?;
+        bridge::with_buffers(world, |b| {
+            b.rays.clear();
+            b.rays.extend(origin);
+            b.rays.extend(dir);
+            b.rays.extend([range, -1., range]);
+        });
+        bridge::sense(world, grid.radius);
+        let (hit, distance) = bridge::with_buffers(world, |b| (b.rays[7], b.rays[8]))?;
+        let person = grid
+            .pilot
+            .map(|center| Cargo::pilot_hit(center, origin, dir))
+            .is_some_and(|t| t <= range && t < distance);
+        (!person && (hit < 0. || hit as usize == row)).then(|| code.clone())
     }
 }
 

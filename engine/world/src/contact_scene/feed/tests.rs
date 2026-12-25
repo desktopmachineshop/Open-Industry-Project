@@ -484,3 +484,87 @@ fn the_release_area_changes_the_random_sequence_only_when_it_is_used() {
     assert_eq!(seed(&new, &none), seed(&old, &none));
     assert_ne!(seed(&new, &json!({"perRelease":2})), seed(&old, &none));
 }
+
+#[test]
+fn every_item_gets_the_next_number_and_a_label_that_says_it() {
+    let cases = [
+        ("one at a time", 120, json!({})),
+        ("faster than the step", 15, json!({"boxesPerMinute":14400})),
+        ("several at once", 60, json!({"perRelease":5})),
+        (
+            "waiting for room",
+            120,
+            json!({"releaseFrom":"area","areaLength":1,"areaWidth":1,"perRelease":30,
+                "arrangement":"scattered","orientation":"any","randomSize":true}),
+        ),
+    ];
+    for (name, steps, extra) in cases {
+        let mut params = json!({
+            "boxesPerMinute":120, "uniqueId":true, "idPrefix":"S", "idDigits":3, "idStart":998,
+            "mixAttribute":"code,lot", "mixValues":"7|A,8|B",
+            "productSettings":r#"{"codeType":"qr","codeWidth":0.2,"length":3}"#
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        let plan = crate::ProjectPlan::from_plan(compile("box", params));
+        let mut run = plan.start_recorded().unwrap();
+        run.step(steps).unwrap();
+        let rows = &run.world().cargo.boxes;
+        assert!(rows.len() > 3, "{name}");
+        let layout = run.world().motion_layout();
+        for (i, row) in rows.iter().enumerate() {
+            let id = format!("S{}", 998 + i);
+            let marks = row.marks.as_deref().unwrap();
+            assert_eq!(marks["code"], id, "{name}");
+            assert_eq!(marks["lot"], ["A", "B"][i % 2], "{name}");
+            let printed = row.printed.as_deref().unwrap();
+            assert_eq!(printed.text, id);
+            let shape = &layout["shapeRefs"][layout["shapes"][i].as_str().unwrap()]["params"];
+            assert_eq!(shape["codeText"], id);
+            assert_eq!(shape["codeWidth"], 0.2);
+            assert_eq!(shape["length"], row.half[0] * 2., "{name}");
+        }
+        // Only the shapes of the boxes that are here.
+        assert_eq!(layout["shapeRefs"].as_object().unwrap().len(), rows.len());
+        let replay = plan.replay(run.recording().unwrap()).unwrap();
+        assert_eq!(replay.world().motion_layout(), layout, "{name}");
+    }
+}
+
+#[test]
+fn a_label_shows_the_product_text_until_the_spawner_gives_another() {
+    let world = |params: Value| {
+        let mut world = crate::World::from_plan(compile("box", params)).unwrap();
+        for _ in 0..61 {
+            world.step().unwrap();
+        }
+        let text: Vec<_> = world
+            .cargo
+            .boxes
+            .iter()
+            .map(|b| b.printed.as_ref().map(|p| p.text.clone()))
+            .collect();
+        text
+    };
+    let coded = r#"{"codeType":"code128","codeText":"NONE"}"#;
+    let mix = json!({"boxesPerMinute":60,"productSettings":coded,"mixAttribute":"code,lot","mixValues":"7|A,|B"});
+    assert_eq!(world(mix), [Some("7".into()), Some("NONE".into())]);
+    // Settings left over from a code that is off are not part of the box.
+    let off =
+        json!({"boxesPerMinute":60,"productSettings":r#"{"codeType":"none","codeText":"NONE"}"#});
+    assert_eq!(world(off), [None, None]);
+    let soft = json!({"boxesPerMinute":60,"uniqueId":true,
+        "productSettings":r#"{"codeType":"qr","cargoModel":"softParcel"}"#});
+    assert_eq!(world(soft), [None, None]);
+}
+
+#[test]
+fn a_new_setting_at_its_default_leaves_the_random_sequence() {
+    let seed =
+        |params: Value| compile("box", params)["cargo"]["feeds"][0]["variation"]["seed"].clone();
+    let mix = json!({"turnSpread":15});
+    let same = json!({"turnSpread":15,"uniqueId":false,"idAttribute":"code","idPrefix":"BOX-","idStart":1,"idDigits":6});
+    assert_eq!(seed(mix.clone()), seed(same));
+    assert_ne!(seed(mix), seed(json!({"turnSpread":15,"uniqueId":true})));
+}

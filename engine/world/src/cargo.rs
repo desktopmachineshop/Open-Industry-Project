@@ -19,6 +19,8 @@ mod holds;
 mod parcels;
 use parcels::Parcels;
 pub(crate) mod loads;
+pub(crate) mod printed;
+use printed::{Code, Printed};
 #[cfg(test)]
 mod tests;
 mod variant_feed;
@@ -106,6 +108,8 @@ pub(super) struct Spec {
     /// The marks a new item of a project's product starts with.
     #[serde(default)]
     attributes: Option<Box<Tags>>,
+    #[serde(default)]
+    code: Option<Box<Code>>,
     half: [f64; 3],
     pub(super) kind: u32,
     pub(super) caps: u32,
@@ -151,6 +155,7 @@ impl Stock {
         let mut item = Product::loose(self.id, self.body, Arc::new(self.spec));
         item.anchor = self.anchor;
         item.marks = self.marks.filter(|m| !m.is_empty()).map(Arc::new);
+        item.print();
         item.local = self.local.map(|p| geo::Pose::read(&p));
         item
     }
@@ -307,6 +312,7 @@ pub struct Product {
     pub(super) load: Option<String>,
     pub(super) unit_id: Option<String>,
     pub(super) marks: Option<Arc<Tags>>,
+    pub(super) printed: Option<Arc<Printed>>,
 }
 
 type FallenProduct = (u32, [f32; 3], Option<String>, String);
@@ -327,8 +333,14 @@ impl Product {
             load: None,
             unit_id: None,
             marks: None,
+            printed: None,
             spec,
         }
+    }
+
+    /// Print the code with the marks the item starts with.
+    fn print(&mut self) {
+        self.printed = Printed::new(&self.spec, self.half, self.marks.as_deref());
     }
 
     pub(super) fn color(&self) -> [f64; 3] {
@@ -1133,6 +1145,7 @@ impl Source {
         item.half = release.half;
         item.color = release.color;
         item.marks = release.marks;
+        item.print();
         Ok(item)
     }
 }

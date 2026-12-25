@@ -13,6 +13,33 @@ fn controller_kind(template: &Value) -> Option<&str> {
     }
 }
 
+/// Whether a package is a revision of this built-in that runs exactly as the
+/// current one does with its new settings at their defaults.
+pub(in crate::project) fn is_earlier(template: &Value, package: &Value) -> Result<bool, String> {
+    let Some(earlier) = template["earlier"].as_array() else {
+        return Ok(false);
+    };
+    let digest = super::super::signature(package, true)?;
+    Ok(earlier.iter().any(|d| *d == digest))
+}
+
+/// The recipe of a built-in under the identity of a project's copy of it.
+pub(in crate::project) fn copy(template: &Value, package: &Value, signature: &str) -> Value {
+    let mut row = template.clone();
+    row.as_object_mut().unwrap().remove("authored");
+    if row["mayGuide"] == true {
+        row["guidedRecipe"] = json!({"id":template["id"],"signature":template["signature"]});
+    }
+    row["id"] = package["id"].clone();
+    row["name"] = package["name"].clone();
+    row["signature"] = signature.into();
+    // A product has no device.
+    if let Some(device) = row["parts"].get_mut(0) {
+        device["packageId"] = package["id"].clone();
+    }
+    row
+}
+
 /// An unchanged library copy can share the complete layout, including its
 /// guided recipe. A fork instead binds its declaration and geometry below.
 pub(super) fn specialized(
@@ -64,25 +91,13 @@ pub(super) fn specialized(
             continue;
         }
         probe["id"] = template["id"].clone();
-        let mut same = super::super::signature(&probe, authored)? == template[field];
-        if !same && let Some(earlier) = template["earlier"].as_array() {
-            let digest = super::super::signature(&probe, true)?;
-            same = earlier.iter().any(|d| *d == digest);
-        }
-        if !same {
+        if super::super::signature(&probe, authored)? != template[field]
+            && !is_earlier(template, &probe)?
+        {
             needed = Some(part);
             continue;
         }
-        let mut row = template.clone();
-        row.as_object_mut().unwrap().remove("authored");
-        if row["mayGuide"] == true {
-            row["guidedRecipe"] = json!({"id":template["id"],"signature":template["signature"]});
-        }
-        row["id"] = package["id"].clone();
-        row["name"] = package["name"].clone();
-        row["signature"] = signature.into();
-        row["parts"][0]["packageId"] = package["id"].clone();
-        return Ok(Some(row));
+        return Ok(Some(copy(template, package, signature)));
     }
     if let Some(part) = needed {
         for (list, feature) in [("beams", "beam"), ("zones", "zone")] {
@@ -339,7 +354,8 @@ pub(super) fn install(
     if kind == "scanner" {
         device["ops"] = json!([]);
         device["reader"] = json!({"kind":"scanner","mark":params["codeMark"],"read":params["readTag"],
-            "count":params["countTag"],"code":params["codeTag"],"label":params["labelTag"],"text":""});
+            "count":params["countTag"],"code":params["codeTag"],"label":params["labelTag"],"text":"",
+            "facing":params["checkFacing"],"miss":params["noReadTag"]});
     } else {
         device["kind"] = kind.clone();
         if kind == "button" {

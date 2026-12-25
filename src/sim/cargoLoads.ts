@@ -6,7 +6,7 @@ import type { CargoChanges } from '../core/cargoChanges'
 import type { CargoRegistry } from './cargoRegistry'
 import type { FilmBox, WrapBody } from '../core/cargoWrap'
 import { CARGO_CAP_LOAD_BASE } from '../core/frame'
-import type { FrameDressing } from '../core/frame'
+import type { CargoView, FrameDressing } from '../core/frame'
 import type { CargoMarkValue } from '../core/parts/partPackage'
 import { reportPartDiagnostic } from '../core/parts/partDiagnostics'
 import { getPackage } from '../core/parts/partRegistry'
@@ -72,6 +72,13 @@ export function writeMarks(target: UnitLoad | LiveBox, marks: Readonly<Record<st
     target.marks = { ...target.marks, ...marks }
     return
   }
+}
+
+/** A new product starts with its attributes as its marks, and the code printed on it. */
+export function startAttributes(box: LiveBox, view: CargoView): void {
+  if (Object.keys(view.attributeTypes).length) box.attrTypes = view.attributeTypes
+  if (Object.keys(view.attributes).length) box.marks = { ...view.attributes }
+  if (view.code) box.code = view.code
 }
 
 /** leave marks on a piece: on its unit when it is joined (so they apply to the whole load), else on the piece. A

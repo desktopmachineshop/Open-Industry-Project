@@ -68,6 +68,8 @@ interface WasmGeometry {
   line_restore(count: number): void
   sink_readout(elapsed: number): void
   boxes_overlap(): number
+  label_place(face: number): void
+  label_sight(face: number, turned: boolean): number
   zone_point(x: number, y: number, z: number, cx: number, cy: number, cz: number,
     hx: number, hy: number, hz: number, c: number, s: number): number
   zone_body(overlap: boolean): number

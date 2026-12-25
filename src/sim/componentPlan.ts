@@ -326,7 +326,8 @@ export class ComponentPlan {
       if (binding.program.drive) return [binding.program.drive.snapshot(data)]
       const reader = binding.program.reader!
       return [reader.kind === 'tower' ? { kind: reader.kind, test: data[0] }
-        : { kind: reader.kind, count: data[0], pulse: data[1], code: data[2], text: reader.text }]
+        : { kind: reader.kind, count: data[0], pulse: data[1], code: data[2], text: reader.text,
+          ...(reader.facing && { item: data[3], missed: data[4] }) }]
     }
     return binding.rows.map(row => {
       const op = this.ir.ops[row]!

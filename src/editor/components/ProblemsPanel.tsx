@@ -27,7 +27,7 @@ import { onRoomAssetsArriving, roomAssetsArriving } from '../../collab/roomAsset
 import { allPartDiagnostics, partDiagnosticsOverflowed, partDiagnosticsRev, subscribePartDiagnostics } from '../../core/parts/partDiagnostics'
 import type { EditorController } from '../controller'
 import type { EditorState, EditorStore } from '../store/store'
-import { collectProblems, factsAskOf, type Problem, type ProblemGroup, type ProblemsInput, type ProblemsReport } from '../problems'
+import { codesOf, collectProblems, factsAskOf, type Problem, type ProblemGroup, type ProblemsInput, type ProblemsReport } from '../problems'
 import { factsFor } from '../program/programWorkerClient'
 import { noteProblems } from '../tutorial/observed'
 import { defineMessages, t, type MessageId } from '../../core/i18n'
@@ -150,12 +150,12 @@ export function useProblemsReport({ store, state, controller }: ProblemsPanelPro
   useEffect(() => {
     let live = true
     const ask = factsAskOf({ ...input, controller: state.controller, scanMs: state.stScanMs })
-    void factsFor(ask).then(
-      (known) => {
+    void Promise.all([factsFor(ask), codesOf(input.parts)]).then(
+      ([known, codes]) => {
         // (an ask that went stale resolves empty: by then this effect has been replaced, and `live` says so)
         // the table the program runs from: its own, or the default one (plc/controller.ts)
         if (!live) return
-        const next = collectProblems({ ...input, controller: known.table }, known.facts)
+        const next = collectProblems({ ...input, codes, controller: known.table }, known.facts)
         // a tutorial's "no problems" condition reads what this panel shows (tutorial/observed.ts)
         noteProblems(input.parts, input.stProgram, next.errors, next.warnings)
         setReport(next)

@@ -38,6 +38,7 @@ interface DeviceOps {
   tower(slot: number, manual: boolean, used: boolean, raw: number, mask: number, dt: number): number
   scanner(slot: number, n: number, marked: number, hit: boolean, scanned: boolean, dt: number): number
   scanner_code(slot: number, value: number): void
+  scanner_line(slot: number, item: number, done: boolean, dt: number): boolean
   flex_changed(slot: number, mask: number, accumulate: boolean): number
   flex(slot: number, mask: number, accumulate: boolean, speed: number, fpm: boolean,
     running: boolean, released: boolean, now: number, gap: number): number

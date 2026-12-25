@@ -1,4 +1,5 @@
 import type { SquashEdges } from './rig/rigSquash'
+import { printedCode, type PrintedCode } from './codes/printedCode'
 import { motionTrig, portableMath } from './motionTrig'
 import { fitLoad, wrapAnchor } from './cargoWrap'
 import type { WrapBody } from './cargoWrap'
@@ -119,6 +120,8 @@ export interface CargoView {
   body?: { key: string; pieces: CargoPiece[]; friction: number; params: Record<string, ParamValue> }
   /** CARGO_CAP_* bits ({@link cargoCapsOf}) */
   caps: number
+  /** the code printed on it, with the text it has when nothing gives the box another */
+  code?: PrintedCode
   /** how far a body of its shape set on it sits lower than its height (a stacking tote's foot), if it nests */
   nestDepth?: number
 }
@@ -373,7 +376,11 @@ export function cargoView(part: PartInstance): CargoView | null {
   const b = pkg.geometry.size
   const soft = pkg.geometry.cargoKind === 'bag' ? { softParcel: true as const, bagFill: bagFill(part.params.fill ?? pkg.params.fill?.default) }
     : pkg.params.cargoModel?.type === 'enum' && (part.params.cargoModel ?? pkg.params.cargoModel.default) === 'softParcel' ? { softParcel: true as const } : null
-  return { kind: CARGO_KIND_BOX, halfExtents: [num('length', b.length) / 2, num('height', b.height) / 2, num('width', b.width) / 2], color, mass: num('mass', 10), attributes: attrs.values, attributeTypes: attrs.types, ...what, ...soft }
+  const code = printedCode(pkg, part.params)
+  // What a printed code says is the box's value of the attribute it shows.
+  if (code?.text) attrs.values[code.attribute] = code.text
+  else if (code) code.text = String(attrs.values[code.attribute] ?? '')
+  return { kind: CARGO_KIND_BOX, halfExtents: [num('length', b.length) / 2, num('height', b.height) / 2, num('width', b.width) / 2], color, mass: num('mass', 10), attributes: attrs.values, attributeTypes: attrs.types, ...what, ...soft, ...(code && { code }) }
 }
 
 /** The friction of the body a product gets. */

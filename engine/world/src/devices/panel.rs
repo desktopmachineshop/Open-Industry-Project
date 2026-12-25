@@ -39,6 +39,9 @@ pub(super) struct Scanner {
     beam: BeamSlot,
     tags: [Field; 4],
     lights: [Field; 2],
+    /// Read the printed code only while the head can see it.
+    facing: bool,
+    miss: Field,
 }
 
 impl Device {
@@ -48,6 +51,10 @@ impl Device {
         };
         let label = s.tags[3].name.as_str();
         (!label.is_empty()).then_some(label)
+    }
+
+    pub(crate) fn reads_facing(&self) -> bool {
+        matches!(self.panel.as_deref(), Some(Panel::Scanner(s)) if s.facing)
     }
 }
 
@@ -108,6 +115,8 @@ impl Panel {
                 beam: BeamSlot::None,
                 tags: ["read", "count", "code", "label"].map(|k| Field::from(key(reader, k))),
                 lights: ["scan", "read"].map(Field::from),
+                facing: reader["facing"] == true,
+                miss: Field::from(key(reader, "miss")),
             }),
             (_, "") => return Ok(None),
             (_, other) => return Err(format!("Unsupported native reader {other}")),
@@ -250,24 +259,37 @@ impl Scanner {
     fn tick(&mut self, plan: &mut Plan, frame: &mut Frame, dt: f64, sensors: &Sensors) -> bool {
         let ray = sensors.measure(self.beam);
         let value = |name: &str| ray.marks.and_then(|m| m.get(name)).unwrap_or(&Value::Null);
+        let scanned = value("scanned") == true;
+        let printed = sensors
+            .code
+            .as_deref()
+            .filter(|code| code.attribute == self.mark && !code.text.is_empty())
+            .map(|code| Value::from(code.text.as_str()));
         let flags = plan.scanner(
             self.slot,
             sensors.scan_count,
             sensors.scanned,
-            ray.hit,
-            value("scanned") == true,
+            ray.hit && (!self.facing || printed.is_some()),
+            scanned,
             dt,
         );
         let marked = flags & 1 != 0;
         if marked {
-            plan.scanner_code(self.slot, scanner_mark(value(&self.mark), &mut self.label));
+            let mark = printed.as_ref().unwrap_or_else(|| value(&self.mark));
+            plan.scanner_code(self.slot, scanner_mark(mark, &mut self.label));
         }
+        // A person on the line hides the item behind them.
+        let clear = if ray.hit { -1. } else { 0. };
+        let item = sensors.item.map_or(clear, |id| f64::from(id) + 1.);
+        let missed = self.facing && plan.scanner_line(self.slot, item, marked || scanned, dt);
         let good = flags & 2 != 0;
         let [read, count, code, label] = &mut self.tags;
         read.set(&mut frame.tags, good);
         count.set(&mut frame.tags, plan.physical_result()[0]);
         code.set(&mut frame.tags, plan.physical_result()[1]);
         label.text(&mut frame.tags, &self.label);
+        // The order the tags are written in is part of the recording hash.
+        self.miss.set(&mut frame.tags, missed);
         self.lights[0].set(&mut frame.lamps, flags & 4 != 0);
         self.lights[1].set(&mut frame.lamps, good);
         marked

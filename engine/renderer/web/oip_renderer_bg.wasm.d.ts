@@ -45,12 +45,12 @@ export const viewer_texture_layer: (a: number, b: number, c: number, d: number, 
 export const viewer_timings: (a: number) => number;
 export const viewer_update: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const __wasm_bindgen_func_elem_2538: (a: number, b: number, c: number, d: number) => void;
-export const __wasm_bindgen_func_elem_1220: (a: number, b: number, c: number, d: number) => void;
-export const __wasm_bindgen_func_elem_1220_4: (a: number, b: number, c: number, d: number) => void;
-export const __wasm_bindgen_func_elem_1220_5: (a: number, b: number, c: number, d: number) => void;
+export const __wasm_bindgen_func_elem_1221: (a: number, b: number, c: number, d: number) => void;
+export const __wasm_bindgen_func_elem_1221_4: (a: number, b: number, c: number, d: number) => void;
+export const __wasm_bindgen_func_elem_1221_5: (a: number, b: number, c: number, d: number) => void;
 export const __wasm_bindgen_func_elem_2540: (a: number, b: number, c: number, d: number) => void;
-export const __wasm_bindgen_func_elem_1221: (a: number, b: number, c: number) => void;
-export const __wasm_bindgen_func_elem_1221_3: (a: number, b: number, c: number) => void;
+export const __wasm_bindgen_func_elem_1222: (a: number, b: number, c: number) => void;
+export const __wasm_bindgen_func_elem_1222_3: (a: number, b: number, c: number) => void;
 export const __wbindgen_export: (a: number, b: number) => number;
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
 export const __wbindgen_export3: (a: number) => void;

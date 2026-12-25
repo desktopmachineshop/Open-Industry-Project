@@ -6,6 +6,7 @@ import { assetUrl, fetchAsset, SHEET_TILE_SIZE, type SheetTile, type Source, typ
 import { CARGO_BOX_TEXTURES, PALLET_TEXTURES } from '../scene/cargoTextures'
 import type { MapSize, TextureRef } from '../scene/surface'
 import { TexturePages } from '../scene/texturePages'
+import { CodePages } from './codePages'
 import { GlyphPages } from './font'
 import { patternKey, patternPixels } from '../scene/pattern'
 import type { NativeImage } from './native'
@@ -77,6 +78,7 @@ function tile(ref: TextureRef) {
 
 export class Atlas implements Textures {
   readonly font = new GlyphPages((key, canvas) => this.paint(key, canvas))
+  readonly codes = new CodePages((key, canvas) => this.paint(key, canvas))
   private canvases = new Map<Tile, HTMLCanvasElement>()
   private sources = new Map<string, WeakRef<Tile>>()
   private sheets = new Map<string, { image: Promise<ImageBitmap>; readers: number }>()

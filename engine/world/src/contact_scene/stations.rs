@@ -41,6 +41,8 @@ pub(super) fn configure(row: &mut Value, part: &Value) -> Option<()> {
             ("count", "countTag"),
             ("label", "labelTag"),
             ("code", "codeTag"),
+            ("facing", "checkFacing"),
+            ("miss", "noReadTag"),
         ] {
             reader[field] = params[key].clone();
         }

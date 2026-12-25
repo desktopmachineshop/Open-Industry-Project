@@ -105,6 +105,7 @@ impl Shape {
     /// Soft boxes retain the nominal pieces for a rigid hold.
     pub(super) fn nominal(spec: &mut Value, params: &Value, refs: &mut Value) -> Option<Self> {
         let product = spec["product"].as_str()?;
+        let product_is_box = product == "oip.box";
         let shape = match product {
             "oip.box" | "oip.polybag" if spec["kind"] == 0 => Self::carton(params, &spec["half"])?,
             "oip.pallet" if spec["kind"] == 1 => Self::pallet(
@@ -127,6 +128,12 @@ impl Shape {
         }
         if let Some(v) = params.get("color") {
             spec["color"] = super::super::settings::color(v)?;
+        }
+        if product_is_box {
+            let params = params.as_object()?;
+            crate::cargo::printed::bind(spec, params, |key| {
+                params.get(key).unwrap_or(&Value::Null)
+            });
         }
         shape.write_spec(spec, shape.pieces.len() > 1);
         Some(shape)

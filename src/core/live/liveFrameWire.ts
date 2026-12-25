@@ -73,12 +73,12 @@ const NO_WATCH: Readonly<Record<string, LiveWatchValue>> = Object.freeze({})
 /** a PLC variable's value as the watch table holds it */
 export type LiveWatchValue = number | boolean | string
 
-/** the JSON tail of a message: record changes, dressings, new shape refs, PLC variable changes (null = gone) */
+/** the JSON tail of a message: record changes, dressings, shape refs, PLC variable changes (null = gone) */
 interface Tail {
   r?: Record<string, Record<string, unknown>>
   w?: Record<string, LiveWatchValue | null>
   d?: { full: readonly FrameDressing[] } | { length: number; changed: [number, FrameDressing][] } | null
-  s?: Record<string, CargoShapeRef>
+  s?: Record<string, CargoShapeRef | null>
   /** Number of parcel meshes after the JSON. Zero clears them, omission retains them. */
   m?: number
 }
@@ -235,7 +235,7 @@ export class LiveFrameEncoder {
     if (r) tail.r = r
     const d = !fields || Object.hasOwn(fields, 'dressings') ? this.diffDressings(f.dressings) : undefined
     if (d !== undefined) tail.d = d
-    const s = !fields || Object.hasOwn(fields, 'shapeRefs') ? this.newShapeRefs(f.shapeRefs) : null
+    const s = this.newShapeRefs(metaChanged, f)
     if (s) tail.s = s
     const wd = this.diffWatch(watch)
     if (wd) tail.w = wd
@@ -375,14 +375,26 @@ export class LiveFrameEncoder {
     return out
   }
 
-  private newShapeRefs(refs: Readonly<Record<string, CargoShapeRef>> | undefined): Record<string, CargoShapeRef> | null {
-    let fresh: Record<string, CargoShapeRef> | null = null
-    for (const [key, ref] of Object.entries(refs ?? {})) {
-      if (this.shapeRefs.has(key)) continue
-      this.shapeRefs.set(key, ref)
-      ;(fresh ??= {})[key] = ref
+  /** Reads the frame's references only when a body has one that is not known yet. */
+  private newShapeRefs(bodies: readonly EncodedBody[], frame: Pick<BoxFrame, 'shapeRefs'>): Tail['s'] | null {
+    let out: NonNullable<Tail['s']> | null = null
+    for (const { shape } of bodies) {
+      const ref = shape === null || this.shapeRefs.has(shape) ? undefined : frame.shapeRefs?.[shape]
+      if (!ref) continue
+      this.shapeRefs.set(shape!, ref)
+      ;(out ??= {})[shape!] = ref
     }
-    return fresh
+    // Each box with a code of its own brings a reference. Drop those of cargo that has gone once they are most of the
+    // table, or it would grow for as long as the line runs.
+    if (out && this.shapeRefs.size > 2 * this.bodies.size + 64) {
+      const live = new Set(Array.from(this.bodies.values(), b => b.shape))
+      for (const key of this.shapeRefs.keys()) {
+        if (live.has(key)) continue
+        this.shapeRefs.delete(key)
+        out[key] = null
+      }
+    }
+    return out
   }
 }
 
@@ -448,7 +460,14 @@ export class LiveFrameDecoder {
         for (const [i, d] of tail.d.changed) next[i] = d
         this.dressings = next
       }
-      if (tail.s) this.shapeRefs = { ...this.shapeRefs, ...tail.s }
+      if (tail.s) {
+        const next = { ...this.shapeRefs }
+        for (const [key, ref] of Object.entries(tail.s)) {
+          if (ref) next[key] = ref
+          else delete next[key]
+        }
+        this.shapeRefs = next
+      }
       if (tail.w) {
         const next = { ...this.watchVars }
         for (const [k, v] of Object.entries(tail.w)) {

@@ -1,6 +1,6 @@
 //! In-memory checkpoint for another instance of the same compiled plan.
 //! The fresh bindings supply configuration, palettes and input slots.
-use super::{PLAN, Plan, SOURCE};
+use super::{PLAN, Plan, SOURCE, machines::MACHINE_WORDS};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn device_capture(rows: usize) -> usize {
@@ -30,7 +30,9 @@ impl Plan {
         let Some((rows, slots)) = order.split_at_checked(rows) else {
             return Vec::new();
         };
-        let mut data = Vec::with_capacity(2 + rows.len() * 4 + slots.len() * 5 + self.timers.len());
+        let mut data = Vec::with_capacity(
+            2 + rows.len() * 4 + slots.len() * MACHINE_WORDS + self.timers.len(),
+        );
         data.extend([rows.len() as f64, slots.len() as f64]);
         let mut timers = vec![f64::NAN; self.timers.len()];
         for (i, &row) in rows.iter().enumerate() {
@@ -66,7 +68,7 @@ impl Plan {
 
     fn restore(&mut self) -> bool {
         let end_rows = 2 + self.rows.len() * 4;
-        let end_machines = end_rows + self.machines.len() * 5;
+        let end_machines = end_rows + self.machines.len() * MACHINE_WORDS;
         if self.image.len() < end_machines
             || self.image[0] != self.rows.len() as f64
             || self.image[1] != self.machines.len() as f64
@@ -86,12 +88,12 @@ impl Plan {
             row.time = data[3];
             row.timer = None;
         }
-        for (machine, data) in self
-            .machines
-            .iter_mut()
-            .zip(self.image[end_rows..end_machines].as_chunks::<5>().0)
-        {
-            if data[4] != machine.snapshot()[4] {
+        for (machine, data) in self.machines.iter_mut().zip(
+            self.image[end_rows..end_machines]
+                .as_chunks::<MACHINE_WORDS>()
+                .0,
+        ) {
+            if data.last() != machine.snapshot().last() {
                 return false;
             }
             machine.restore(data);
@@ -151,6 +153,7 @@ mod tests {
         tower(0, true, true, 0, 7, 0.1);
         scanner(1, 1, 0, true, false, 0.1);
         scanner_code(1, 42.);
+        scanner_line(1, 7., false, 0.1);
         flex(2, 0xa402, true, 1., false, true, false, 2., 0.5);
         for _ in 0..3 {
             turntable(3, 0., 90., true, 90., 1., false, 0.1);
@@ -169,7 +172,7 @@ mod tests {
             assert_eq!(p.due, [1, 0]);
             assert_eq!(p.rows[1].count, 1.);
             assert!(p.machines[0].snapshot()[0] > 0.);
-            assert_eq!(&p.machines[1].snapshot()[..3], &[1., 0.25, 42.]);
+            assert_eq!(&p.machines[1].snapshot()[..4], &[1., 0.25, 42., 7.]);
             let turn = p.machines[3].snapshot();
             assert!(turn[0] > 0. && turn[1] > 0.);
             assert_eq!(&turn[2..4], &[2., 1.]);

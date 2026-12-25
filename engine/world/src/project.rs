@@ -171,11 +171,13 @@ fn bind_package(
         }
     }
     let field = if authored { "authored" } else { "signature" };
-    if catalog
-        .iter()
-        .any(|row| row["id"] == id && row[field] == digest)
-    {
-        return Ok(None);
+    if let Some(row) = catalog.iter().find(|row| row["id"] == id) {
+        if row[field] == digest {
+            return Ok(None);
+        }
+        if oip::controls::is_earlier(row, package)? {
+            return Ok(Some(oip::controls::copy(row, package, &digest)));
+        }
     }
     oip::recipe(package, &digest, catalog)
         .map(Some)

@@ -5,6 +5,7 @@ mod decks;
 mod geometry;
 mod grips;
 mod handling;
+mod label;
 mod lifecycle;
 mod outlets;
 mod rigs;

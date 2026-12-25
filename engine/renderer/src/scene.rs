@@ -43,6 +43,8 @@ pub struct Surface {
 
 // Query volumes use the same transforms and picking tree as drawn geometry.
 pub(crate) const FLOOR: u32 = 2;
+// A printed code, one texel to the module. A physical finish uses this bit for metalness.
+pub(crate) const MODULES: u32 = 1 << 13;
 pub(crate) const PHYSICAL: u32 = 1 << 26;
 pub(crate) const SHELL: u32 = 1 << 28;
 pub(crate) const QUERY_ONLY: u32 = 1 << 29;
@@ -127,7 +129,7 @@ impl Surface {
                 && self.albedo < layers
                 && self.light_map < layers
                 && self.light.is_finite();
-        } else if self.albedo >= layers || self.flags & !(1023 | GLOW) != 0 {
+        } else if self.albedo >= layers || self.flags & !(1023 | MODULES | GLOW) != 0 {
             return false;
         }
         if self.flags & 256 == 0 {

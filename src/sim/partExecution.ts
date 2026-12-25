@@ -303,6 +303,9 @@ export class PartExecution {
         inp.zoneAges = zoneAges
         inp.zoneMarks = zoneMarks
         inp.zoneMix = zoneMix
+        const crossing = b.beamBoxes?.scanLine
+        const window = crossing?.code && zoneList?.find(z => z.name === 'read')
+        inp.readCode = window ? attribute => sensors.readCode(window, crossing, attribute) : undefined
         inp.contacts = b.partId && this.deps.loadCells.has(b.partId) ? {} : undefined
         inp.weights = b.partId ? this.deps.loadCells.readingsOf(b.partId, inp.contacts) : undefined
         inp.joints = b.measuredJoints

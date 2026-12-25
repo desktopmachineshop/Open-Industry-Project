@@ -115,7 +115,7 @@ const GATES = [
     why: 'live browser demo run with mid-run inputs, forces and pauses reproduces identically in headless Node',
   },
 
-  // ─── Renderer, GPU integrity & production assets (12) ────────────────────────────────────────
+  // ─── Renderer, GPU integrity & production assets (13) ────────────────────────────────────────
   {
     script: 'verify-first-load.mjs',
     build: true,
@@ -167,6 +167,10 @@ const GATES = [
   {
     script: 'verify-jointed-hardware-follows.mjs',
     why: 'jointed turntable hardware and rollers follow joint transforms and never freeze in static batches',
+  },
+  {
+    script: 'verify-printed-codes.mjs',
+    why: 'an independent decoder reads every printed code type, still and moving, from the picture a Vision Camera streams',
   },
 
   // ─── Security, trust & data-loss / compatibility (18) ────────────────────────────────────────

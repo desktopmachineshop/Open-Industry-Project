@@ -61,6 +61,7 @@ fn labels(attributes: &str, values: &str) -> Vec<Value> {
 enum Off {
     Number(f64),
     Text(&'static str),
+    False,
 }
 
 impl Off {
@@ -68,19 +69,25 @@ impl Off {
         match self {
             Self::Number(n) => value.as_f64() == Some(*n),
             Self::Text(s) => value == s,
+            Self::False => value == &false,
         }
     }
 }
 
 /// Spawner settings that a project's older copy does not have, and the value of
 /// each in a new one.
-const ADDED: [(&str, Off); 6] = [
+const ADDED: [(&str, Off); 11] = [
     ("releaseFrom", Off::Text("point")),
     ("orientation", Off::Text("upright")),
     ("areaLength", Off::Number(2.)),
     ("areaWidth", Off::Number(2.)),
     ("perRelease", Off::Number(1.)),
     ("arrangement", Off::Text("grid")),
+    ("uniqueId", Off::False),
+    ("idAttribute", Off::Text("code")),
+    ("idPrefix", Off::Text("BOX-")),
+    ("idStart", Off::Number(1.)),
+    ("idDigits", Off::Number(6.)),
 ];
 
 pub(crate) fn added(key: &str) -> bool {
@@ -99,6 +106,26 @@ fn area<'a>(get: impl Fn(&str) -> &'a Value) -> Option<Value> {
     let items = items.floor().clamp(1., 200.);
     (length > 0. || width > 0. || items > 1.).then(|| {
         json!({"length":length,"width":width,"items":items,"scatter":spread && get("arrangement") == "scattered"})
+    })
+}
+
+/// How a spawner numbers its items, if it does.
+fn serial<'a>(get: impl Fn(&str) -> &'a Value) -> Option<Value> {
+    let whole = |key: &str, fallback: f64, min: f64, max: f64| {
+        get(key)
+            .as_f64()
+            .unwrap_or(fallback)
+            .floor()
+            .clamp(min, max) as u64
+    };
+    (get("uniqueId") == true).then(|| {
+        let attribute = get("idAttribute").as_str().map_or("", str::trim);
+        json!({
+            "attribute":if attribute.is_empty() { "code" } else { attribute },
+            "prefix":get("idPrefix").as_str().unwrap_or_default(),
+            "start":whole("idStart", 1., 0., 999_999_999_999.),
+            "digits":whole("idDigits", 6., 1., 12.)
+        })
     })
 }
 
@@ -208,6 +235,7 @@ pub(super) fn variable(row: &Value, part: &Value) -> bool {
             || get(rate_key(makes_pallets(row))).as_f64() == Some(0.)
             || get("randomSize") == true
             || get("orientation") == "any"
+            || get("uniqueId") == true
             || area(get).is_some()
             || get("turnSpread").as_f64().is_some_and(|v| v != 0.)
             || ["boxColors", "mixValues", "productSettings"]
@@ -235,6 +263,7 @@ pub(super) fn configure(row: &mut Value, part: &Value) -> Option<()> {
         None => seed(params, &part["params"])?,
     };
     let mut variation = json!({"rate":rate,"fixed":fixed,"seed":seed});
+    let mut coded = false;
     if !pallet {
         let colors = csv(params["boxColors"].as_str()?)
             .filter(|hex| hex.len() >= 6)
@@ -255,15 +284,30 @@ pub(super) fn configure(row: &mut Value, part: &Value) -> Option<()> {
         if let Some(area) = area(|key| &params[key]) {
             variation["area"] = area;
         }
+        if let Some(ids) = serial(|key| &params[key]) {
+            variation["ids"] = ids;
+        }
         let product = product_settings(params);
+        coded = !other && {
+            let mut code = crate::cargo::printed::chosen(&product);
+            let coded = !code.is_empty();
+            if coded {
+                for key in ["length", "height", "width"] {
+                    code.insert(key.into(), params[key].clone());
+                }
+                let spec = &mut row["cargo"]["feeds"][0]["spec"];
+                crate::cargo::printed::bind(spec, &code, |key| &product[key]);
+            }
+            coded
+        };
         match product.get("cargoModel").filter(|_| !other) {
             Some(model) if model == "softParcel" => super::stock::parcel_feed(row)?,
             Some(model) if model != "rigid" => return None,
             _ => (),
         }
     }
-    if size {
-        // A sampled shape stays live only as long as its cargo row.
+    if size || coded {
+        // The shape of one item stays live only as long as its cargo row.
         row["cargo"]["shapeRefs"] = json!({});
         row["cargo"]["feeds"][0]["spec"]
             .as_object_mut()?

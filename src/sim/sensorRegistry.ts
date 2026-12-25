@@ -2,7 +2,8 @@
 // sink's detection zones (measured when the part is built), the beam cast that feeds `input.beams` and the zone count
 // that feeds ctx.zone / zoneAge / marked. The geometry tests themselves are cargoSensing.ts's; this keeps what they
 // are cast from and reads the cargo through the registry's step caches. SimWorld owns one.
-import { geometry } from '../core/cargoGeometry'
+import { geometry, vecAt } from '../core/cargoGeometry'
+import { labelRow } from '../core/codes/printedCode'
 import type { ZoneWatches } from './zoneWatches'
 import type { FrameBeamHit, ZoneMix, ZoneTally } from '../core/frame'
 import { cargoKindName } from '../core/frame'
@@ -438,6 +439,23 @@ export class SensorRegistry {
       this.zones.finishZone(watching, z, now)
     }
     return n
+  }
+
+  /** What a reading head sees of the code printed on a box: its text, or '' when the label is blank or for another
+   *  attribute, is outside the zone, is turned away, or has something in front of it. The head is in the middle of
+   *  the top of the zone (label_sight in the cargo-geometry crate). */
+  readCode(zone: ZoneBox, box: LiveBox, attribute: string): string {
+    const code = box.code
+    if (!code?.text || code.attribute !== attribute) return ''
+    const row = this.boxes.indexOf(box) * 7
+    if (row < 0) return ''
+    const pose = this.cargo.stepSnapshot().subarray(row, row + 7)
+    const d = geometry.data(28)
+    d.set([zone.cx, zone.cy, zone.cz, zone.hx, zone.hy, zone.hz, ...(zone.inv ?? [zone.cos, zone.sin, 0, 0]), ...pose,
+      ...labelRow([box.hx, box.hy, box.hz], code)])
+    if (!geometry.wasm.label_sight(code.face, zone.inv !== undefined)) return ''
+    const seen = this.castBeam(vecAt(d), vecAt(d, 3), d[6]!)
+    return !seen.hit || this.lastBeamHit.box === box ? code.text : ''
   }
 
   /** drop a part's beams and zones (it is rebuilt or deleted) */
