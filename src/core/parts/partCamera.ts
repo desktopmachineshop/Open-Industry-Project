@@ -153,8 +153,11 @@ export function sensorCurve(s: CameraSensor): Uint8Array | null {
 export function applySensor(rgba: Uint8Array, width: number, height: number, s: CameraSensor): void {
   const curve = sensorCurve(s)
   if (curve) for (let i = 0; i < rgba.length; i++) if (i % 4 !== 3) rgba[i] = curve[rgba[i]!]!
-  if (!s.reverseX && !s.reverseY) return
-  const px = new Uint32Array(rgba.buffer, rgba.byteOffset, width * height)
+  if (s.reverseX || s.reverseY) mirrorPicture(new Uint32Array(rgba.buffer, rgba.byteOffset, width * height), width, height, s)
+}
+
+/** Mirror a picture with one number a pixel, in place. */
+export function mirrorPicture(px: Uint32Array | Uint16Array, width: number, height: number, s: Pick<CameraSensor, 'reverseX' | 'reverseY'>): void {
   if (s.reverseX) for (let y = 0; y < height; y++) px.subarray(y * width, (y + 1) * width).reverse()
   if (s.reverseY) {
     for (let y = 0; y < height >> 1; y++) {

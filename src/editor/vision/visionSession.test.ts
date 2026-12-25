@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { registerPackage } from '../../core/parts/partRegistry'
 import type { PartPackage } from '../../core/parts/partPackage'
+import type { CameraSensor } from '../../core/parts/partCamera'
 import type { PartInstance, SdkPart } from '../../core/types'
 import type { CameraResult } from '../../core/vision/cameraResult'
 import type { Lens } from '../../core/vision/lens'
@@ -19,14 +20,20 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve()
 }
 
+const neutral: CameraSensor = { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8', trigger: false, line: '' }
+
 class Bench {
   parts: PartInstance[] = []
   depth = false
+  sensor = neutral
+  size = { width: 640, height: 480 }
+  rgba = [0, 0, 0, 0]
+  mm = [0]
   readonly captured: string[] = []
   readonly sent: [string, CameraResult][] = []
   readonly asks: { picture: Picture; done: (codes?: string[], x?: number) => Promise<void>; fail: () => Promise<void> }[] = []
   readonly session = new VisionSession({
-    feeds: () => ({ list: () => this.feeds(), lens: () => lens, capture: (id, depth) => this.capture(id, depth) }),
+    feeds: () => ({ list: () => this.feeds(), capture: (id, depth) => this.capture(id, depth) }),
     parts: () => this.parts,
     send: (id, result) => this.sent.push([id, result]),
   }, () => this.reader)
@@ -47,13 +54,13 @@ class Bench {
   }
 
   private feeds(): CameraFeedInfo[] {
-    return this.parts.map((p) => ({ id: `${p.id}/eye`, partId: p.id, link: 'eye', fovDeg: 60, width: 640, height: 480, fps: 10, near: 0.05, far: 50, depth: this.depth, noise: 0 }))
+    return this.parts.map((p) => ({ id: `${p.id}/eye`, partId: p.id, link: 'eye', fovDeg: 60, ...this.size, fps: 10, near: 0.05, far: 50, depth: this.depth, noise: 0, sensor: this.sensor }))
   }
 
   private capture(id: string, depth?: boolean): Promise<CameraFrame> {
     this.captured.push(depth ? `${id} depth` : id)
     const info = this.feeds().find((f) => f.id === id)!
-    return Promise.resolve(depth ? { camera: info, lens, mm: new Uint16Array(1) } : { camera: info, lens, rgba: new Uint8Array(4) })
+    return Promise.resolve(depth ? { camera: info, lens, mm: Uint16Array.from(this.mm) } : { camera: info, lens, rgba: Uint8Array.from(this.rgba) })
   }
 
   async at(time: number, run = 1) {
@@ -86,6 +93,23 @@ describe('when a camera takes pictures', () => {
     bench.parts = [camera('a', { readTag: 'R', boxTag: 'B' })]
     await bench.at(0)
     expect(bench.captured).toEqual(['a/eye depth'])
+  })
+
+  it('reads what the sensor makes of the light', async () => {
+    bench.parts = [camera('a', { boxLabelTag: 'L' })]
+    bench.size = { width: 2, height: 1 }
+    bench.rgba = [10, 20, 30, 255, 200, 200, 200, 255]
+    bench.mm = [800, 1200]
+    await bench.at(0)
+    expect(bench.asks[0]!.picture).toEqual({ lens, surface: 0.8, rgba: Uint8Array.from(bench.rgba), mm: Uint16Array.from([800, 1200]) })
+    await bench.asks[0]!.done()
+    bench.sensor = { ...neutral, exposureUs: 1_000_000, reverseX: true }
+    await bench.at(1)
+    const { rgba, mm, lens: seen } = bench.asks[1]!.picture
+    expect([...rgba!.slice(0, 4)]).toEqual([255, 255, 255, 255])
+    expect(rgba![4]).toBeGreaterThan(80)
+    expect([...mm!]).toEqual([1200, 800])
+    expect([seen.right[0], seen.up]).toEqual([1, lens.up])
   })
 
   it('keeps to the frame rate in simulated time, with one picture in flight', async () => {

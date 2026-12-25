@@ -14,6 +14,12 @@ export interface Lens {
   forward: Vec3
 }
 
+/** The lens of a mirrored picture: its columns or rows run the other way through the world. */
+export function mirroredLens(lens: Lens, { reverseX, reverseY }: { reverseX: boolean; reverseY: boolean }): Lens {
+  const back = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z]
+  return { ...lens, right: reverseX ? back(lens.right) : lens.right, up: reverseY ? back(lens.up) : lens.up }
+}
+
 /** The ray of the pixel at column `u`, row `v` (0, 0 is the middle of the top left one), one metre long along the view axis. */
 export function pixelRay(lens: Lens, u: number, v: number): Vec3 {
   const { width, height, focal, right, up, forward } = lens
