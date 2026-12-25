@@ -4,6 +4,7 @@
 // sensor registry. SimWorld owns one; tickBehaviors hands it each behavior's requests in call order.
 import { CARGO_CAP_LOAD_BASE, CARGO_KIND_BOX, CARGO_KIND_PALLET, CARGO_KIND_PART, CARGO_KIND_TOTE, DEFAULT_DRESS_OPACITY, cargoRefKey, kindSpawnRef, cargoFriction, viewFriction, cargoView, partChildren, partQuat, unitMembers, unitPieces, unitStart } from '../core/frame'
 import type { CargoPiece } from '../core/cargoBody'
+import { codedParams, printing } from '../core/codes/printedCode'
 import type { CargoView, FrameDressing, UnitStart } from '../core/frame'
 import { composePose } from '../core/cargoAssembly'
 import type { Pose } from '../core/cargoAssembly'
@@ -24,7 +25,7 @@ import { toteSizeOf } from '../core/tote'
 import type { BodyHolds } from './bodyHolds'
 import { AssemblyStation } from './assemblyStation'
 import { anyAssemblySlots } from './assemblyBodies'
-import { filmWeb, LoadFitCache, loadInZone, markPiece, packageMaterialColor, writeMarks } from './cargoLoads'
+import { filmWeb, LoadFitCache, loadInZone, markPiece, packageMaterialColor, startAttributes, writeMarks } from './cargoLoads'
 import { GRID_MIN_ROWS, type CargoRegistry } from './cargoRegistry'
 import type { ZoneBox } from './cargoSensing'
 import type { CargoOp } from './embeddedBehavior'
@@ -412,7 +413,7 @@ export class CargoFlow {
       const i = this.boxes.indexOf(m)
       if (i >= 0) this.cargo.removeBox(i, true)
     }
-    const born = this.spawnBody(pkgId, to.p, to.q)
+    const born = this.spawnBody(pkgId, to.p, to.q, marks)
     if (!born) return undefined
     born.spawnTime = this.cargo.lifecycle.wasm.life_inherit(born.id)
     born.marks = { ...(born.marks ?? {}), ...marks }
@@ -450,10 +451,11 @@ export class CargoFlow {
     }
   }
 
-  /** a cargo body of part `packageId` as it would be if placed at this pose, with its authored attributes as marks */
-  private spawnBody(packageId: string, at: Vec3, turn: Quat): LiveBox | undefined {
+  /** a cargo body of part `packageId` as it would be if placed at this pose, with its authored attributes as marks. A
+   *  code printed on it shows its value in `marks`. */
+  private spawnBody(packageId: string, at: Vec3, turn: Quat, marks: Record<string, CargoMarkValue>): LiveBox | undefined {
     const view = cargoView({ id: '', type: 'part', packageId, position: [at[0], at[1], at[2]], rotationY: 0, params: {} } as PartInstance)
-    return view ? this.createPiece(packageId, {}, view, at, turn) : undefined
+    return view ? this.createPiece(packageId, {}, view, at, turn, { marks }) : undefined
   }
 
   // ctx.mark / dress / join: each on the cargo in a named zone of the calling part, in call order. ctx.markHit: on the
@@ -618,6 +620,8 @@ export class CargoFlow {
 
   /** A placed product, a spawned product and a unit piece all use the catalogue's collision shape. */
   private createPiece(packageId: string, params: Record<string, number | boolean | string>, view: CargoView, at: Vec3, turn: number | Quat, request?: SpawnRequest, unitPiece = false): LiveBox | undefined {
+    const code = printing(view.code, request?.marks)
+    params = codedParams(params, code)
     const own = view.body ? { key: view.body.key, pieces: view.body.pieces, product: packageId, params: view.body.params } : { key: cargoRefKey(packageId, params), product: packageId, params }
     // Before spawnFields, which returns the scratch memory this also uses.
     const tumble = request?.tumble && typeof turn === 'number' ? tumbled(turn, request.tumble, view) : undefined
@@ -631,10 +635,8 @@ export class CargoFlow {
     if (id < 0) return undefined
     const born = this.boxes[this.boxes.length - 1]!
     born.product = packageId
-    if (!unitPiece && Object.keys(view.attributeTypes).length) {
-      born.attrTypes = view.attributeTypes
-      if (Object.keys(view.attributes).length) born.marks = { ...view.attributes }
-    }
+    if (!unitPiece) startAttributes(born, view)
+    if (code) born.code = code
     return born
   }
 

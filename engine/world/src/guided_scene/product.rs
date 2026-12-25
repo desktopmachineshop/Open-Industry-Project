@@ -50,7 +50,11 @@ pub(super) fn bind(
         row["countTag"] = feed["count"].clone();
         &feed["spec"]
     };
-    if spec["kind"] != 0 || spec["product"] != row["product"] || spec["soft"] == true {
+    if spec["kind"] != 0
+        || spec["product"] != row["product"]
+        || spec["soft"] == true
+        || spec["code"].is_object()
+    {
         return None;
     }
     for (i, key) in ["hx", "hy", "hz"].into_iter().enumerate() {

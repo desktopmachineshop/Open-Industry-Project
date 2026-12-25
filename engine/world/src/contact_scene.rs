@@ -507,7 +507,9 @@ pub(crate) fn tilted(part: &Value) -> bool {
 }
 
 pub(crate) fn product_needs_contact(row: &Value, part: &Value) -> bool {
-    stock::soft_box(row, part).is_some() || feed::variable(row, part)
+    stock::soft_box(row, part).is_some()
+        || row["id"] == "oip.box" && !crate::cargo::printed::chosen(&part["params"]).is_empty()
+        || feed::variable(row, part)
 }
 
 /// The guided compiler passes its resolved beds only when the lane solver

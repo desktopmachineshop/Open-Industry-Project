@@ -9,6 +9,9 @@ pub(super) enum Machine {
         count: f64,
         pulse: f64,
         code: f64,
+        /// The item on the scan line that has not been read, 0 for none.
+        item: f64,
+        missed: f64,
     },
     Flex {
         eyes: u16,
@@ -22,6 +25,12 @@ pub(super) enum Machine {
     },
 }
 use Machine::*;
+
+/// A machine's saved state: up to five values and its kind.
+pub(super) const MACHINE_WORDS: usize = 6;
+
+/// How long a read or a missed read shows on its tag.
+const PULSE: f64 = 0.25;
 
 fn wrap(angle: f64) -> f64 {
     let a = angle % 360.;
@@ -47,6 +56,8 @@ impl super::Plan {
                 count: 0.,
                 pulse: 0.,
                 code: 0.,
+                item: 0.,
+                missed: 0.,
             },
             2 => Flex {
                 eyes: 0,
@@ -82,27 +93,38 @@ impl super::Plan {
 }
 
 impl Machine {
-    pub(super) fn snapshot(&self) -> [f64; 5] {
+    pub(super) fn snapshot(&self) -> [f64; MACHINE_WORDS] {
         match *self {
-            Tower { test } => [test, 0., 0., 0., 0.],
-            Scanner { count, pulse, code } => [count, pulse, code, 0., 1.],
-            Flex { eyes, last_exit } => [last_exit, eyes as f64, 0., 0., 2.],
+            Tower { test } => [test, 0., 0., 0., 0., 0.],
+            Scanner {
+                count,
+                pulse,
+                code,
+                item,
+                missed,
+            } => [count, pulse, code, item, missed, 1.],
+            Flex { eyes, last_exit } => [last_exit, eyes as f64, 0., 0., 0., 2.],
             Turntable {
                 angle,
                 rate,
                 phase,
                 seeded,
-            } => [angle, rate, phase as f64, u8::from(seeded) as f64, 3.],
+            } => [angle, rate, phase as f64, u8::from(seeded) as f64, 0., 3.],
         }
     }
 
-    pub(super) fn restore(&mut self, data: &[f64; 5]) {
+    pub(super) fn restore(&mut self, data: &[f64; MACHINE_WORDS]) {
         match self {
             Tower { test } => *test = data[0],
-            Scanner { count, pulse, code } => {
-                *count = data[0];
-                *pulse = data[1];
-                *code = data[2];
+            Scanner {
+                count,
+                pulse,
+                code,
+                item,
+                missed,
+            } => {
+                [*count, *pulse, *code, *item, *missed] =
+                    [data[0], data[1], data[2], data[3], data[4]];
             }
             Flex { eyes, last_exit } => {
                 *last_exit = data[0];
@@ -131,7 +153,7 @@ pub extern "C" fn machine_snapshot(slot: usize) {
 impl super::Plan {
     pub fn machine_snapshot(&mut self, slot: usize) {
         let data = self.machines[slot].snapshot();
-        self.physical[..5].copy_from_slice(&data);
+        self.physical = data;
     }
 }
 
@@ -190,13 +212,16 @@ impl super::Plan {
         scanned: bool,
         dt: f64,
     ) -> u32 {
-        let Scanner { count, pulse, code } = &mut self.machines[slot] else {
+        let Scanner {
+            count, pulse, code, ..
+        } = &mut self.machines[slot]
+        else {
             unreachable!()
         };
         let read = present > marked && hit && !scanned;
         if read {
             *count += 1.;
-            *pulse = 0.25;
+            *pulse = PULSE;
         } else {
             *pulse = (*pulse - dt).max(0.);
         }
@@ -218,6 +243,34 @@ impl super::Plan {
         };
         *code = value.trunc();
         self.physical[1] = *code;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scanner_line(slot: usize, item: f64, done: bool, dt: f64) -> bool {
+    PLAN.with_borrow_mut(|p| p.scanner_line(slot, item, done, dt))
+}
+
+impl super::Plan {
+    /// Follow the item on the scan line and return whether the no read pulse
+    /// is up. It starts when an item leaves the line without a read. `item` is
+    /// 0 for a clear line and negative while a person blocks it: what is
+    /// behind them is not known, so nothing is decided until they step off.
+    pub fn scanner_line(&mut self, slot: usize, item: f64, done: bool, dt: f64) -> bool {
+        let Scanner {
+            item: last, missed, ..
+        } = &mut self.machines[slot]
+        else {
+            unreachable!()
+        };
+        let next = if item < 0. { *last } else { item };
+        if *last != 0. && next != *last {
+            *missed = PULSE;
+        } else {
+            *missed = (*missed - dt).max(0.);
+        }
+        *last = if done { 0. } else { next };
+        *missed > 0.
     }
 }
 
@@ -409,4 +462,51 @@ mod tests {
         assert_eq!(PLAN.with_borrow(|p| p.physical[0]), -179.);
         machine_release(slot);
     }
+}
+
+#[test]
+fn a_scanner_reports_an_item_that_leaves_its_line_unread() {
+    let mut plan = super::Plan::default();
+    let slot = plan.machine_create(1, 0.);
+    let mut line = |item: f64, done: bool| plan.scanner_line(slot, item, done, 0.1);
+    // Nothing yet, then an item that is not read while it crosses.
+    assert!(!line(0., false));
+    assert!(!line(1., false));
+    assert!(!line(1., false));
+    // It leaves, and the pulse lasts a quarter of a second.
+    assert_eq!(
+        [0.; 4].map(|clear| line(clear, false)),
+        [true, true, true, false]
+    );
+    // One that is read on the way leaves no pulse.
+    assert_eq!(
+        [
+            line(2., false),
+            line(2., true),
+            line(2., true),
+            line(0., false)
+        ],
+        [false; 4]
+    );
+    // The next item can follow without a gap.
+    assert_eq!(
+        [line(3., false), line(4., false), line(4., true)],
+        [false, true, true]
+    );
+    assert_eq!([line(0., false), line(0., false)], [true, false]);
+    // A person on the line hides the item. It is still there when they leave.
+    assert_eq!(
+        [
+            line(5., false),
+            line(-1., false),
+            line(5., true),
+            line(0., false)
+        ],
+        [false; 4]
+    );
+    // If it went on behind them, it is missed once the line is clear.
+    assert_eq!(
+        [line(6., false), line(-1., false), line(0., false)],
+        [false, false, true]
+    );
 }

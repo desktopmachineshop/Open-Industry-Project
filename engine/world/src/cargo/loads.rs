@@ -372,6 +372,7 @@ impl Cargo {
             item.pose = pose;
             item.born_step = born;
             item.marks = (!marks.is_empty()).then(|| Arc::new(marks));
+            item.print();
             self.parcels.add(&item);
             self.boxes.push(item);
             self.layout_changed = true;

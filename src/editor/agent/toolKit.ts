@@ -10,7 +10,7 @@ import type { EditorController } from '../controller'
 import type { EditorStore } from '../store/store'
 import type { AgentSession } from './agentSession'
 import { allPartDiagnostics, partDiagnosticsOverflowed } from '../../core/parts/partDiagnostics'
-import { collectProblems, factsAskOf } from '../problems'
+import { codesOf, collectProblems, factsAskOf } from '../problems'
 import { factsFor, factsForEdit } from '../program/programWorkerClient'
 import { resolveWatchBit, resolveWatchKey } from '../../core/watchKeys'
 import { watchAliasesOf } from '../../plc/link/plcAliases'
@@ -223,6 +223,6 @@ export async function problems({ store, controller }: AgentToolContext, candidat
   }
   const ask = factsAskOf({ ...input, controller: s.controller, scanMs: s.stScanMs })
   // Each agent call needs its own answer even if the Problems panel asks about a later edit.
-  const { facts, table } = await (ask.module ? factsFor(ask) : factsForEdit(ask))
-  return collectProblems({ ...input, controller: table }, facts)
+  const [{ facts, table }, codes] = await Promise.all([ask.module ? factsFor(ask) : factsForEdit(ask), codesOf(input.parts)])
+  return collectProblems({ ...input, codes, controller: table }, facts)
 }

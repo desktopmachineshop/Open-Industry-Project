@@ -3,11 +3,11 @@ use crate::{CATALOG, allocations::steady};
 use oip_world::{World, compile_project};
 use serde_json::{Value, json};
 
-fn part(kind: &str, id: &str, pos: [f64; 3], params: Value) -> Value {
+pub(super) fn part(kind: &str, id: &str, pos: [f64; 3], params: Value) -> Value {
     json!({"type":"part","packageId":format!("oip.{kind}"),"id":id,"position":pos,"rotationY":0,"params":params})
 }
 
-fn world(parts: Vec<Value>, source: &str) -> World {
+pub(super) fn world(parts: Vec<Value>, source: &str) -> World {
     world_at_hz(parts, source, 100)
 }
 

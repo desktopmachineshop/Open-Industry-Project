@@ -1,5 +1,7 @@
+import { CODE_PARAMS, printedCode } from '../core/codes/printedCode'
 import { CARGO_KIND_BOX, CARGO_KIND_PALLET, cargoKindProduct, cargoView } from '../core/frame'
 import type { PartContext } from '../core/parts/partApi'
+import { getPackage } from '../core/parts/partRegistry'
 
 type Fields = Record<string, string | number | boolean>
 // The last two are only for this controller. ctx.spawn ignores them from a script.
@@ -73,6 +75,8 @@ function release(p: PartContext['params'], pallet: boolean) {
   const request: Spawn & { base: true } = { part, params, offset: [0, -0.4, 0], base: true }
   if (box) {
     if (product.cargoModel === 'softParcel') params.cargoModel = 'softParcel'
+    // Its settings stay with the product after the code is turned off, and must not tell two plain boxes apart.
+    if (printedCode(getPackage(part), product)) for (const key of CODE_PARAMS) if (key in product) params[key] = product[key]!
     request.mass = p.mass as number
     if (!colors.length) request.color = rgb(p.boxColor as string, 1)
   }
@@ -81,7 +85,8 @@ function release(p: PartContext['params'], pallet: boolean) {
 
 // Spawner settings that a project's older copy does not have, and the value of
 // each in a new one.
-const ADDED: Fields = { releaseFrom: 'point', areaLength: 2, areaWidth: 2, arrangement: 'grid', orientation: 'upright', perRelease: 1 }
+const ADDED: Fields = { releaseFrom: 'point', areaLength: 2, areaWidth: 2, arrangement: 'grid', orientation: 'upright', perRelease: 1,
+  uniqueId: false, idAttribute: 'code', idPrefix: 'BOX-', idStart: 1, idDigits: 6 }
 
 /** The parameters the random sequence is seeded from. At its default, a newer
  * setting leaves the sequence as it was before the setting existed. */
@@ -95,6 +100,28 @@ export function releaseArea(p: PartContext['params']) {
   const length = spread ? Math.max(0, Number(p.areaLength)) : 0, width = spread ? Math.max(0, Number(p.areaWidth)) : 0
   const items = Math.min(200, Math.max(1, Math.floor(Number(p.perRelease ?? 1))))
   if (length > 0 || width > 0 || items > 1) return { length, width, items, scatter: spread && p.arrangement === 'scattered' }
+}
+
+/** How a spawner numbers its items, if it does. Item n of a run, from zero, gets number `start + n`. */
+export function serialIds(p: PartContext['params']) {
+  if (!p.uniqueId) return
+  const whole = (value: unknown, fallback: number, min: number, max: number) => {
+    const n = Number(value ?? fallback)
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback
+  }
+  return { attribute: String(p.idAttribute ?? '').trim() || 'code', prefix: String(p.idPrefix ?? ''),
+    start: whole(p.idStart, 1, 0, 999999999999), digits: whole(p.idDigits, 6, 1, 12) }
+}
+
+export type SerialIds = NonNullable<ReturnType<typeof serialIds>>
+
+export const serialId = ({ prefix, start, digits }: SerialIds, n: number) =>
+  prefix + String(start + n).padStart(digits, '0')
+
+/** What a spawner with these settings makes, for a check that reads it before a run. */
+export function feedProduct(p: PartContext['params']) {
+  const { request, params, marks, randomSize } = release(p, false)
+  return { part: request.part, params, marks, randomSize, ids: serialIds(p) }
 }
 
 // ctx.spawn copies the selected fields on each release.
@@ -114,6 +141,7 @@ function bind(d: Float64Array, p: PartContext['params'], pallet: boolean): Emit 
   d[13] = +randomSize
   d[14] = +!!p.product
   d[22] = +(p.orientation === 'any')
+  const ids = serialIds(p)
   const area = releaseArea(p)
   if (area) {
     d.set([area.items, area.length, area.width, +area.scatter], 23)
@@ -125,6 +153,11 @@ function bind(d: Float64Array, p: PartContext['params'], pallet: boolean): Emit 
   return (ctx, at) => {
     if (colors.length) request.color = colors[d[at]!]
     if (marks.length) request.marks = marks[d[at + 1]!]
+    if (ids) {
+      // A release area counts an item once it has found room. Otherwise this step's are already in the total.
+      const n = (area ? d[19]! : d[19]! - d[21]!) + (at - 35) / 12
+      request.marks = { ...(marks.length ? marks[d[at + 1]!] : undefined), [ids.attribute]: serialId(ids, n) }
+    }
     request.yaw = d[at + 2]
     if (randomSize) {
       params.length = d[at + 3]!
@@ -141,7 +174,7 @@ function bind(d: Float64Array, p: PartContext['params'], pallet: boolean): Emit 
 export function feedPlan(p: PartContext['params'], pallet: boolean, seed: number, key: (tag: string) => string) {
   const { request, colors, marks, randomSize } = release(p, pallet)
   const rate = Number(pallet ? p.palletsPerMinute : p.boxesPerMinute)
-  const area = pallet ? undefined : releaseArea(p)
+  const area = pallet ? undefined : releaseArea(p), ids = pallet ? undefined : serialIds(p)
   return {
     request,
     run: key(p.runTag as string), count: p.countTag ? key(p.countTag as string) : '', conveyor: p.conveyorId as string,
@@ -151,7 +184,7 @@ export function feedPlan(p: PartContext['params'], pallet: boolean, seed: number
       rate, fixed: !!p.fixedRate, seed, colors, marks, randomSize,
       ...(!pallet && { shuffle: !!p.randomColors, turn: Number(p.turn), spread: Number(p.turnSpread) }),
       ...(!pallet && p.orientation === 'any' && { tumble: true }),
-      ...(area && { area }),
+      ...(area && { area }), ...(ids && { ids }),
     },
   }
 }

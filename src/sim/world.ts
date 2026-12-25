@@ -11,6 +11,8 @@ import { transferLine } from './lineTransfer'
 import { applyInput, type Direct } from './runInputs'
 import { applyPackageEdit, type PackageEdit } from './scenePatch'
 import type { Body } from './rigidWorld'
+import { startAttributes } from './cargoLoads'
+import { codedParams } from '../core/codes/printedCode'
 import { CARGO_KIND_BOX, viewFriction, cargoRefKey, cargoView, kindSpawnRef, partQuat } from '../core/frame'
 import { unitPieces } from '../core/frame'
 import type { BoxFrame } from '../core/frame'
@@ -690,17 +692,15 @@ export class SimWorld implements SimCore<BoxFrame> {
       if (view) {
         const [px, py, pz] = part.position
         const friction = viewFriction(view)
+        const params = codedParams(part.params as Record<string, ParamValue>, view.code)
         const own = view.body
           ? { key: view.body.key, pieces: view.body.pieces, product: part.packageId, params: view.body.params }
-          : { key: cargoRefKey(part.packageId, part.params), product: part.packageId, params: part.params as Record<string, ParamValue> }
+          : { key: cargoRefKey(part.packageId, params), product: part.packageId, params }
         const id = this.createDynamicBox(px, py, pz, view.halfExtents[0], view.halfExtents[1], view.halfExtents[2], partQuat(part), view.mass, friction, view.kind, true, part.id, hexToRgb(view.color), own, view.caps, view.softParcel, view.bagFill)
         // a product starts the run carrying its authored attributes, as its marks
         const born = id >= 0 ? this.boxes[this.boxes.length - 1] : undefined
         if (born) born.product = part.packageId
-        if (born && Object.keys(view.attributeTypes).length) {
-          born.attrTypes = view.attributeTypes
-          if (Object.keys(view.attributes).length) born.marks = { ...view.attributes }
-        }
+        if (born) startAttributes(born, view)
       }
       return
     }

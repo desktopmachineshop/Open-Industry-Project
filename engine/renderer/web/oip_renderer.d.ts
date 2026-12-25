@@ -121,12 +121,12 @@ export interface InitOutput {
     readonly viewer_timings: (a: number) => number;
     readonly viewer_update: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wasm_bindgen_func_elem_2538: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_1220: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_1220_4: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_1220_5: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_1221: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_1221_4: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_1221_5: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_2540: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_1221: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_1221_3: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1222: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1222_3: (a: number, b: number, c: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

@@ -1030,7 +1030,8 @@ point to the declaration with an unknown name or missing field.
 
 The controller names are `agv`, `gantry`, `robot`, `camera`, `boxFeed`, `palletFeed`,
 `dispenser`, `wrapper`, `button`, `scanner`, `turntable` and `flex`. The scanner can
-publish a `string` output. Logic keeps the numeric and boolean types above, and
+publish a `string` output, and with `checkFacing` it reads only a
+[printed code](cargo-bodies.md#printed-codes) that faces it. Logic keeps the numeric and boolean types above, and
 [components](#text-tags) handle text. Controller ports follow the controller's own signature.
 
 ### Combining devices and logic

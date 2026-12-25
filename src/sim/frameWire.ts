@@ -154,6 +154,7 @@ export class FrameWireEncoder {
   private sentShapes: readonly (string | null)[] | null = null
   private sentLoads: readonly (string | null)[] | null = null
   private sentShapeRefs = new Set<string>()
+  private lastShapeRefs: Readonly<Record<string, CargoShapeRef>> | undefined
   private readonly records = new Map(FRAME_RECORDS.map((field) => [field, new RecordEncoder(field)]))
   private parts = new PartFrames()
   private lastMarks?: BoxFrame['marks']
@@ -239,6 +240,7 @@ export class FrameWireEncoder {
     this.sentShapes = null
     this.sentLoads = null
     this.sentShapeRefs = new Set()
+    this.lastShapeRefs = undefined
   }
 
   encode(
@@ -255,13 +257,19 @@ export class FrameWireEncoder {
   }
 
   private encodeShapes(shapes: readonly (string | null)[] | undefined, refs: Readonly<Record<string, CargoShapeRef>> | undefined): FrameWireFields {
-    let fresh: Record<string, CargoShapeRef> | undefined
-    for (const [key, ref] of Object.entries(refs ?? {})) {
-      if (this.sentShapeRefs.has(key)) continue
-      this.sentShapeRefs.add(key)
-      ;(fresh ??= {})[key] = ref
+    let out: FrameWireFields = {}
+    if (refs && refs !== this.lastShapeRefs) {
+      this.lastShapeRefs = refs
+      const fresh = Object.entries(refs).filter(([key]) => !this.sentShapeRefs.has(key))
+      for (const [key] of fresh) this.sentShapeRefs.add(key)
+      if (fresh.length) out = { shapeRefsNew: Object.fromEntries(fresh) }
+      // Each box with a code of its own brings a reference. Send the table whole once most of what the client holds is
+      // for cargo that has gone, or it would grow for as long as the line runs.
+      if (this.sentShapeRefs.size > 2 * (shapes?.length ?? 0) + 64) {
+        this.sentShapeRefs = new Set(Object.keys(refs))
+        out = { shapeRefs: refs }
+      }
     }
-    const out: FrameWireFields = fresh ? { shapeRefsNew: fresh } : {}
     if (!shapes) {
       this.sentShapes = null // absent on the wire = no body has its own shape this frame
       return out

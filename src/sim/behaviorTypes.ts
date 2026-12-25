@@ -65,6 +65,8 @@ export interface BehaviorInput {
   driven?: Record<string, TagVal>
   beams?: Record<string, BeamHit>
   beamBoxes?: import('./worldTypes').BehaviorRecord['beamBoxes']
+  /** The printed text of this attribute that a reading head sees on the item crossing its scan line, or ''. */
+  readCode?: (attribute: string) => string
   zones?: Record<string, number>
   zoneAges?: Record<string, number>
   zoneMarks?: Record<string, Record<string, number>>

@@ -20,7 +20,9 @@ as a program would do. **View > Show Camera Views** turns the window and the out
 ## Labels
 
 A box with a `code` attribute has that value printed on top as a QR label. The Spawner gives one to each box: set
-**Vary attribute** to `code` and list the values. The label covers 60% of the box's shorter side, up to 200 mm. The
+**Vary attribute** to `code` and list the values. The label covers 60% of the box's shorter side, up to 200 mm. For a
+serial number on every box turn on the Spawner's **Unique ID**, and for another code, face, place or size choose a
+**Code** under **Printed code** ([cargo-bodies.md](cargo-bodies.md#printed-codes)). The camera reads QR Codes only. The
 [Barcode Scanner](../examples/parts/barcode-scanner/) reads the same attribute without a picture.
 
 A label is read when one module (one square of the code) covers about three pixels or more. The camera window says when
@@ -92,7 +94,7 @@ the run have no printed label. The camera window says so.
 
 | Step | Place |
 |---|---|
-| The label on a box | [cargo.ts](../src/render/scene/cargo.ts), [codeLabel.ts](../src/render/scene/codeLabel.ts) |
+| The label on a box | [cargo.ts](../src/render/scene/cargo.ts), [codeLabel.ts](../src/render/scene/codeLabel.ts), [codePages.ts](../src/render/wgpu/codePages.ts) |
 | The camera window and the outlines in the scene | [CameraViews.tsx](../src/editor/components/CameraViews.tsx) |
 | Taking the pictures | [feeds.ts](../src/render/scene/feeds.ts), [visionSession.ts](../src/editor/vision/visionSession.ts) |
 | Reading them, in a worker | [vision.worker.ts](../src/editor/vision/vision.worker.ts), [findBoxes.ts](../src/core/vision/findBoxes.ts) |

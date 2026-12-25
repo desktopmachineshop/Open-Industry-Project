@@ -18,7 +18,8 @@ function names(v: unknown): string[] {
 function checkController(kind: string, params: Record<string, ParamValue>): void {
   if (kind === 'scanner') {
     if (typeof params.codeMark !== 'string' || typeof params.readTag !== 'string' || typeof params.countTag !== 'string' ||
-        typeof params.codeTag !== 'string' || typeof params.labelTag !== 'string') {
+        typeof params.codeTag !== 'string' || typeof params.labelTag !== 'string' ||
+        !['boolean', 'undefined'].includes(typeof params.checkFacing) || !['string', 'undefined'].includes(typeof params.noReadTag)) {
       throw Error('Invalid controller parameters for scanner')
     }
   } else if (kind === 'flex') {

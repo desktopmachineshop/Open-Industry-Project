@@ -151,10 +151,10 @@ The primary ones:
 | occt-import-js (STEP import: Open CASCADE Technology compiled to WebAssembly, a lazy worker chunk) | LGPL-2.1 |
 | @huggingface/usd-web-viewer (the local-only worker in `vendor/usd-reader` composes USD in Rust via WebAssembly on demand. Its `THIRD_PARTY_LICENSES` lists the Rust crates inside) | MIT (the crates inside: each used under MIT) |
 | meshoptimizer simplifier (USD import's reduced detail, a lazy chunk; Copyright Arseny Kapoulkine) | MIT |
+| @bwip-js/generic (encodes the QR, Data Matrix, Code 128 and GS1-128 codes printed on boxes, a lazy chunk. Its encoders are translated from Barcode Writer in Pure PostScript, Copyright Terry Burton) | MIT |
 | yaml (the YAML files a xacro robot description reads, a lazy chunk) | ISC |
 | zxing-wasm (reads QR labels in a Vision Camera's picture, a lazy worker chunk; Copyright 2023 Ze-Zheng Wu) | MIT |
 | zxing-cpp, compiled to WebAssembly inside zxing-wasm | Apache-2.0 |
-| uqr (draws the QR labels on boxes, a lazy chunk) | MIT |
 
 This list covers the primary redistributed runtime dependencies (the generated
 file has all of them); build-only tooling is not bundled into the shipped artifact.
@@ -320,6 +320,8 @@ and their names appear in this repository. None of them are ours:
 - **Ignition** - a trademark of Inductive Automation, LLC.
 - **EtherNet/IP** - a trademark of ODVA, Inc.
 - **OPC UA** - a trademark of the OPC Foundation.
+- **QR Code** - a trademark of DENSO WAVE Incorporated.
+- **GS1** - a trademark of GS1 AISBL.
 - **Modbus** - a trademark of Schneider Electric USA, Inc., licensed to the Modbus Organization.
 - **OpenPLC** - a project of Autonomy Logic.
 - **MATIEC, STruC++** - see the license sections above.

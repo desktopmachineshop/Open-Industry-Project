@@ -7,6 +7,7 @@ pub use super::{
     geometry::*,
     grips::*,
     handling::*,
+    label::*,
     lifecycle::*,
     outlets::{eyes::*, *},
     rigs::*,

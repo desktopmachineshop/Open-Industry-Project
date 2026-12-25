@@ -65,7 +65,9 @@ function motionRig(pkg: PartPackage) {
 // Revisions of a built-in that run exactly as the current one does with its new
 // settings at their defaults. A project's unchanged copy keeps the stock layout.
 const EARLIER: Record<string, string[]> = {
-  'oip.box-spawner': ['14536-1u61owdpckk'], // before the placement settings
+  'oip.barcode-scanner': ['10622-wpoeqk5qxn'], // before the facing check
+  'oip.box': ['2966-2d2dlujx1nx'], // before printed codes
+  'oip.box-spawner': ['14536-1u61owdpckk', '20793-tbqcde4byx'], // before the placement settings, and before the IDs
 }
 
 function earlierPackages(id: string) {

@@ -1115,6 +1115,38 @@ fn renamed_and_customized_unit_load_compiles_without_sandbox() {
 }
 
 #[test]
+fn a_project_with_the_box_and_spawner_from_before_printed_codes_runs_as_it_did() {
+    let folder =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/projects/jam-detect");
+    let current = oip_project::load(&folder).unwrap();
+    let mut previous = current.clone();
+    for source in [
+        include_str!("../../../../../test-corpus/parts/oip.box/2966-2d2dlujx1nx.json"),
+        include_str!("../../../../../test-corpus/parts/oip.box-spawner/20793-tbqcde4byx.json"),
+    ] {
+        let old: Value = serde_json::from_str(source).unwrap();
+        let packages = previous["packages"].as_array_mut().unwrap();
+        let pkg = packages.iter_mut().find(|p| p["id"] == old["id"]).unwrap();
+        assert_ne!(pkg["behavior"], old["behavior"]);
+        *pkg = old;
+    }
+    let runs = [current, previous].map(|project| {
+        let mut world = World::from_plan(compile_project(CATALOG, &project, 60).unwrap()).unwrap();
+        world
+            .plc_command(&json!({"type":"forceTag","name":"Start","value":true}))
+            .unwrap();
+        for _ in 0..240 {
+            world.step().unwrap();
+        }
+        assert!(world.is_guided());
+        let boxes = world.motion().count();
+        assert!(boxes > 0);
+        (boxes, world.checkpoint().unwrap())
+    });
+    assert_eq!(runs[0], runs[1]);
+}
+
+#[test]
 fn a_spawner_from_before_the_placement_settings_runs_as_the_current_one_does() {
     let new = source_controller("box-spawner");
     let mut old: Value = serde_json::from_slice(include_bytes!(

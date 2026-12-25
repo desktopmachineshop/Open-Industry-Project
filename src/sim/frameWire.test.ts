@@ -323,6 +323,23 @@ describe("each body's own shape (core/cargoBody.ts)", () => {
     expect(send(undefined, { a: ref('acme.drum', 1), b: ref('acme.drum', 2) })).toEqual({ partIdsKept: true })
   })
 
+  it('holds as many refs as there are bodies with one of their own, however many have passed', () => {
+    const enc = new FrameWireEncoder()
+    const dec = new FrameWireDecoder()
+    let most = 0
+    for (let n = 0; n < 2000; n++) {
+      const shapes = Array.from({ length: 10 }, (_, i) => 'box ' + (n + i))
+      const refs = Object.fromEntries(shapes.map((key, i) => [key, ref('oip.box', n + i)]))
+      dec.accept(structuredClone(enc.encode([], undefined, shapes, refs)))
+      most = Math.max(most, Object.keys(dec.shapeRefs).length)
+      for (const key of shapes) expect(dec.shapeRefs[key]).toEqual(refs[key])
+    }
+    expect(most).toBeLessThan(100)
+    // A body that comes back after its ref was dropped brings it again.
+    dec.accept(structuredClone(enc.encode([], undefined, ['box 3'], { 'box 3': ref('oip.box', 3) })))
+    expect(dec.shapeRefs['box 3']).toEqual(ref('oip.box', 3))
+  })
+
   it('sends the loads like the shapes: in full when they change, Kept while they hold, absent when none', () => {
     const enc = new FrameWireEncoder()
     const dec = new FrameWireDecoder()

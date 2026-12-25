@@ -119,7 +119,7 @@ pub struct Plan {
     machines: Vec<machines::Machine>,
     free: Vec<usize>,
     // Scratch for a single physical operation. The turntable returns five values.
-    physical: [f64; 5],
+    physical: [f64; 6],
     image: Vec<f64>,
 }
 
@@ -128,7 +128,7 @@ thread_local! {
 }
 
 impl Plan {
-    pub fn physical_result(&self) -> &[f64; 5] {
+    pub fn physical_result(&self) -> &[f64; 6] {
         &self.physical
     }
     pub fn due(&self) -> &[u32] {

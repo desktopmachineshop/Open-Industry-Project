@@ -885,7 +885,7 @@ impl Drive {
                     m.fpm,
                     dt,
                 );
-                let [angle, target, v, roller, omega] = *self.plan.physical_result();
+                let [angle, target, v, roller, omega, _] = *self.plan.physical_result();
                 let settled = flags & 2 != 0;
                 if flags & 1 != 0 {
                     m.command.set(&mut frame.tags, initial);

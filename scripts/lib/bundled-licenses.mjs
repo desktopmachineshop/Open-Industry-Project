@@ -179,6 +179,17 @@ const KNOWN_EMBEDDED = [
     }),
   },
   {
+    key: 'bwipp',
+    module: /\/@bwip-js\/generic\/dist\/bwip/,
+    entry: () => ({
+      name: 'Barcode Writer in Pure PostScript (translated in @bwip-js/generic)',
+      version: `@bwip-js/generic ${versionOf('@bwip-js', 'generic')}`,
+      license: 'MIT',
+      // The file's own header has the copyright line and the license.
+      texts: [{ file: 'dist/bwipp.mjs', text: leadingComment(readFileSync(nm('@bwip-js', 'generic', 'dist', 'bwipp.mjs'), 'utf8')) }],
+    }),
+  },
+  {
     key: 'zxing-cpp',
     module: /\/zxing-wasm\/dist\/es\//,
     entry: () => ({

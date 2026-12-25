@@ -204,8 +204,15 @@ pub(in crate::contact_scene) fn configure(row: &mut Value, part: &Value) -> Opti
         crate::cargo::placed_body(&spec, row["cargo"]["restitution"].as_f64()? as f32)?
     };
     let values = marks(&row["schema"], &params);
+    if let Some(values) = &values {
+        spec["attributes"] = json!(values);
+    }
+    if kind == 0 && soft.is_none() && row["schema"]["codeType"].is_object() {
+        crate::cargo::printed::bind(&mut spec, part["params"].as_object()?, |key| &params[key]);
+    }
+    let values = spec.as_object_mut()?.remove("attributes");
     row["cargo"]["stock"][0]["spec"] = spec;
-    row["cargo"]["stock"][0]["marks"] = json!(values);
+    row["cargo"]["stock"][0]["marks"] = values.unwrap_or_default();
     row["cargo"]["shapeRefs"] = Value::Object(refs);
     row["layout"]["bodies"].as_array_mut()?.push(body);
     row["layout"]["stock"] = json!([shape.half]);

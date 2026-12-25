@@ -22,6 +22,9 @@ export type Reader = {
   code: string
   label: string
   text: string
+  /** Read the printed code only while the head can see it. */
+  facing: boolean
+  miss: string
 } | {
   kind: 'tower'
   tag: string
@@ -38,7 +41,8 @@ export function compileReader(kind: Reader['kind'], p: Params, key: Key): Reader
   if (typeof p.codeMark !== 'string' || typeof p.readTag !== 'string' || typeof p.countTag !== 'string' ||
       typeof p.codeTag !== 'string' || typeof p.labelTag !== 'string') return
   return { kind, mark: p.codeMark, read: key(p.readTag), count: key(p.countTag), code: key(p.codeTag),
-    label: key(p.labelTag), text: '' }
+    label: key(p.labelTag), text: '', facing: p.checkFacing === true,
+    miss: typeof p.noReadTag === 'string' ? key(p.noReadTag) : '' }
 }
 
 const enum Scan { Read = 1, Good = 2, Present = 4 }
@@ -57,27 +61,33 @@ export function readDevice(devices: DeviceRuntime, slot: number, r: Reader, inpu
     return out
   }
   const line = input.beams?.scanLine
+  const scanned = !!line?.marks?.scanned
+  const printed = r.facing && !scanned ? input.readCode?.(r.mark) : undefined
   const flags = devices.wasm.scanner(slot, input.zones?.read ?? 0, input.zoneMarks?.read?.scanned ?? 0,
-    !!line?.hit, !!line?.marks?.scanned, dt)
+    !!line?.hit && (!r.facing || !!printed), scanned, dt)
   const read = !!(flags & Scan.Read)
   const good = !!(flags & Scan.Good)
   const present = !!(flags & Scan.Present)
+  // A person on the line hides the item behind them.
+  const item = input.beamBoxes?.scanLine
+  const missed = r.facing && !!devices.wasm.scanner_line(slot, item ? item.id + 1 : line?.hit ? -1 : 0, read || scanned, dt)
   out.cargoOps = undefined
   if (read) {
-    const v = line!.marks?.[r.mark]
+    const v = printed ?? line!.marks?.[r.mark]
     const numeric = typeof v === 'number' && Number.isFinite(v)
     const code = numeric ? v : typeof v === 'string' && /^\s*-?\d+\s*$/.test(v) ? Number(v) : Number(v === true)
     devices.wasm.scanner_code(slot, Number.isFinite(code) ? code : 0)
     r.text = typeof v === 'string' ? scanLabel(v) : numeric ? String(v) : ''
     out.cargoOps = [{ op: 'markHit', beam: 'scanLine', key: 'scanned', value: true }]
   }
-  if (read || out.lamps.read !== good) {
+  if (read || out.lamps.read !== good || (r.miss && out.tags[r.miss] !== missed)) {
     const values: BehaviorOutput['tags'] = {}
     if (r.read) values[r.read] = good
     if (r.count) values[r.count] = devices.physicalResult[0]!
     const code = devices.physicalResult[1]!
     if (r.code && Number.isFinite(code)) values[r.code] = code
     if (r.label) values[r.label] = r.text
+    if (r.miss) values[r.miss] = missed
     out.tags = values
   }
   // Lamp insertion order is part of the recording hash.
