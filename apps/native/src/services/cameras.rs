@@ -174,6 +174,13 @@ struct Question {
     need: usize,
 }
 
+impl Question {
+    /// Addresses that nobody uses. This takes seconds.
+    fn unused(&self) -> Result<Vec<Ipv4Addr>, String> {
+        addresses::unused(&self.adapter, &self.all, self.first, self.need)
+    }
+}
+
 fn add(adapter: &Adapter, ips: Vec<Ipv4Addr>) -> Result<Lending, String> {
     addresses::lend(adapter, &ips).map(|lent| (ips, lent))
 }
@@ -306,7 +313,7 @@ impl Station {
                         on.first = first;
                     }
                     if let Some(question) = self.lacking() {
-                        self.lend(question, add);
+                        self.lend(question, Question::unused, add);
                     }
                     self.status()
                 }
@@ -366,7 +373,7 @@ impl Station {
         if let Some(question) = (!resume).then(|| self.lacking()).flatten() {
             // The person can take a while, and the other cameras are on the network already.
             let station = self.clone();
-            let _ = thread::Builder::new().name("Camera addresses".into()).spawn(move || station.lend(question, add));
+            let _ = thread::Builder::new().name("Camera addresses".into()).spawn(move || station.lend(question, Question::unused, add));
         }
         Ok(self.status())
     }
@@ -451,15 +458,17 @@ impl Station {
 
     /// Have the system ask the person for the addresses that are missing. The cameras can be turned on again meanwhile,
     /// as with another choice, and then have the answer all the same.
-    fn lend(&self, question: Question, add: impl FnOnce(&Adapter, Vec<Ipv4Addr>) -> Result<Lending, String>) {
-        let Question { token, adapter, all, first, need } = question;
-        let asked_here = |on: &&mut On| std::ptr::eq(on.asking.as_ptr(), Arc::as_ptr(&token));
+    fn lend(
+        &self, question: Question, unused: impl FnOnce(&Question) -> Result<Vec<Ipv4Addr>, String>,
+        add: impl FnOnce(&Adapter, Vec<Ipv4Addr>) -> Result<Lending, String>,
+    ) {
+        let asked_here = |on: &&mut On| std::ptr::eq(on.asking.as_ptr(), Arc::as_ptr(&question.token));
         // This takes as long as the person does.
-        let lent = addresses::unused(&adapter, &all, first, need).and_then(|ips| {
+        let lent = unused(&question).and_then(|ips| {
             if self.state().on.as_mut().filter(asked_here).is_none() {
                 return Err(CANCELLED.into());
             }
-            add(&adapter, ips)
+            add(&question.adapter, ips)
         });
         let late = match (self.state().on.as_mut().filter(asked_here), lent) {
             (Some(on), Ok(lent)) => {
@@ -885,7 +894,7 @@ mod tests {
         let turn_on = || open(&station, &page, &[1], json!({ "separate": true }));
         let refuse = |meanwhile: &dyn Fn()| {
             station.state().on.as_mut().unwrap().without = vec![7];
-            station.lend(station.lacking().unwrap(), |_, _| {
+            station.lend(station.lacking().unwrap(), |_| Ok(Vec::new()), |_, _| {
                 assert_eq!(station.status()["asking"], true);
                 meanwhile();
                 Err("refused".into())
@@ -900,6 +909,15 @@ mod tests {
             assert_eq!(turn_on()["asking"], false);
         };
         assert_eq!(refuse(&off_and_on), (json!(false), json!("")));
+        // Nobody is asked once the cameras are off.
+        station.state().on.as_mut().unwrap().without = vec![7];
+        let question = station.lacking().unwrap();
+        let off = |_: &Question| {
+            station.command(&page, &json!({ "n": 1, "call": "close", "options": {} }));
+            Ok(Vec::new())
+        };
+        station.lend(question, off, |_, _| panic!("asked"));
+        assert_eq!(station.status()["off"], true);
     }
 
     #[test]
