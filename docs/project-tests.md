@@ -742,6 +742,7 @@ for completed steps and precede the next physics step.
 | `moveBody` | Authored cargo `partId`, `position` and `rotation` (unit quaternion or null) |
 | `setHoldTarget` | Authored cargo `partId`, `position` and `rotationY` |
 | `setPilotBody` | `position` as an XYZ triple in metres, or null to leave |
+| `cameraResult` | What a Vision Camera read. `partId` and `taken` (simulated seconds of the picture), then any of `reads` (labels that came into view), `boxes` (a count) and `box` (`x`, `y`, `angle`, `length`, `width`, `height`, `label`). A test has no picture to read, so it gives the result |
 
 PLC action values are booleans, finite numbers or strings. The runner refuses a missing target.
 Use the exact virtual PLC name from **Machine PLC**. In a run with virtual PLCs, `$project`

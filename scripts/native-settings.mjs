@@ -23,7 +23,7 @@ const REBUILT = {
   'oip.spur-roller-conveyor': GUARD_CUTS,
   'oip.gantry': ['frameLength', 'frameWidth', 'frameHeight', 'mode="position"', 'speed', 'accel', 'vacuumOn', 'waypoints'],
   'oip.stretch-wrapper': ['standHeight', 'frameColor', 'armColor', 'showBeam'],
-  'oip.vision-camera': ['mountHeight', 'reach', 'tiltDeg', 'fovDeg', 'resX', 'resY', 'fps', 'depth'],
+  'oip.vision-camera': ['mountHeight', 'reach', 'tiltDeg', 'fovDeg', 'resX', 'resY', 'fps', 'depth', 'surfaceHeight'],
 }
 const STEPS = 60
 const WORKERS = 4

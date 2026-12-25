@@ -27,6 +27,26 @@ const ADDED_FEED: [&str; 6] = [
     "perRelease",
 ];
 
+/// Vision Camera settings that an older copy of the part does not have.
+const ADDED_CAMERA: [&str; 16] = [
+    "surfaceHeight",
+    "readTag",
+    "labelTag",
+    "codeTag",
+    "countTag",
+    "boxTag",
+    "boxCountTag",
+    "boxLabelTag",
+    "boxXTag",
+    "boxYTag",
+    "boxAngleTag",
+    "boxLengthTag",
+    "boxWidthTag",
+    "boxHeightTag",
+    "pictureTag",
+    "ageTag",
+];
+
 const CONTROLLERS: &[Controller] = &[
     Controller {
         name: "agv",
@@ -90,7 +110,19 @@ const CONTROLLERS: &[Controller] = &[
     Controller {
         name: "camera",
         reactive: true,
-        fields: &[("number", "mountHeight reach tiltDeg fovDeg resX resY fps")],
+        fields: &[
+            (
+                "number",
+                "mountHeight reach tiltDeg fovDeg resX resY fps surfaceHeight",
+            ),
+            ("out:BOOL", "readTag boxTag"),
+            ("out:DINT", "codeTag countTag boxCountTag pictureTag"),
+            ("out:STRING", "labelTag boxLabelTag"),
+            (
+                "out:REAL",
+                "boxXTag boxYTag boxAngleTag boxLengthTag boxWidthTag boxHeightTag ageTag",
+            ),
+        ],
         definition: r#"{}"#,
     },
     Controller {
@@ -232,6 +264,15 @@ impl Controller {
             .flat_map(|(ty, fields)| fields.split_ascii_whitespace().map(move |key| (key, *ty)))
     }
 
+    /// A project can hold a copy of the part from before these settings.
+    fn optional(&self, name: &str) -> bool {
+        match self.name {
+            "camera" => ADDED_CAMERA.contains(&name),
+            "boxFeed" | "palletFeed" => ADDED_FEED.contains(&name),
+            _ => false,
+        }
+    }
+
     fn binding(&self) -> Value {
         let definition: Value = serde_json::from_str(self.definition).unwrap();
         json!({"kind": self.name, "reactive": self.reactive, "definition":definition})
@@ -247,6 +288,10 @@ pub(super) fn capabilities() -> Value {
             .map(|(k, v)| (k.to_string(), Value::from(v)))
             .collect::<serde_json::Map<_, _>>()
             .into();
+        let optional: Vec<_> = c.signature().filter(|(k, _)| c.optional(k)).collect();
+        if !optional.is_empty() {
+            binding["optional"] = optional.iter().map(|(k, _)| *k).collect();
+        }
         if c.name == "robot" {
             binding["arm"] = json!({
                 "syntax": "controller robot { joints: [\"base\", \"slide\"], gripper: \"tcp\", gripJoint: { name: \"finger\", open: 0.03, closed: 0 } };",
@@ -403,8 +448,7 @@ impl Compiler<'_> {
             if !tools && TOOL.split(' ').any(|t| t == name) {
                 continue;
             }
-            // A project can hold a copy of the spawner from before these settings.
-            if ADDED_FEED.contains(&name) && !self.params.contains_key(name) {
+            if controller.optional(name) && !self.params.contains_key(name) {
                 continue;
             }
             let ty = match &columns {
@@ -499,6 +543,15 @@ mod tests {
         );
         assert_eq!(
             script(&camera.replace("number = 35", "bool = true"))["code"],
+            code::TYPE_MISMATCH
+        );
+        // The vision settings are optional, and each has one type.
+        assert_eq!(
+            script(&format!("{camera} output labelTag: string = \"Label\";"))["controller"]["kind"],
+            "camera"
+        );
+        assert_eq!(
+            script(&format!("{camera} output labelTag: bool = \"Label\";"))["code"],
             code::TYPE_MISMATCH
         );
         for extra in [

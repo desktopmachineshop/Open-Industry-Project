@@ -151,6 +151,9 @@ The primary ones:
 | @huggingface/usd-web-viewer (the local-only worker in `vendor/usd-reader` composes USD in Rust via WebAssembly on demand. Its `THIRD_PARTY_LICENSES` lists the Rust crates inside) | MIT (the crates inside: each used under MIT) |
 | meshoptimizer simplifier (USD import's reduced detail, a lazy chunk; Copyright Arseny Kapoulkine) | MIT |
 | yaml (the YAML files a xacro robot description reads, a lazy chunk) | ISC |
+| zxing-wasm (reads QR labels in a Vision Camera's picture, a lazy worker chunk; Copyright 2023 Ze-Zheng Wu) | MIT |
+| zxing-cpp, compiled to WebAssembly inside zxing-wasm | Apache-2.0 |
+| uqr (draws the QR labels on boxes, a lazy chunk) | MIT |
 
 This list covers the primary redistributed runtime dependencies (the generated
 file has all of them); build-only tooling is not bundled into the shipped artifact.

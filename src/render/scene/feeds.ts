@@ -1,5 +1,6 @@
 import { column, plus, unit } from '../../core/geometry/affine'
-import { cameraId, resolveCamera } from '../../core/parts/partCamera'
+import { cameraId, focalPx, resolveCamera } from '../../core/parts/partCamera'
+import type { Lens } from '../../core/vision/lens'
 import type { CameraFeedInfo, CameraFrame } from '../api'
 import type { Factory } from './factory'
 import { poseOf, Projection } from './projection'
@@ -37,24 +38,36 @@ export class Feeds {
 
   list() { return [...this.cameras.values()] }
 
-  capture(id: string): Promise<CameraFrame | null> {
-    const previous = this.pending.get(id)
-    if (previous) return previous
-    const camera = this.cameras.get(id)
+  lens(id: string): Lens | null { return this.aim(this.cameras.get(id))?.lens ?? null }
+
+  private aim(camera: CameraFeedInfo | undefined): { matrix: Float32Array; lens: Lens } | null {
     const machine = camera && this.factory.machines.get(camera.partId)
-    if (!camera || !machine) return Promise.resolve(null)
-    const { width, height, fovDeg, near, far, depth, noise } = camera
+    if (!machine) return null
+    const { width, height, fovDeg, near, far } = camera
     const world = machine.world(camera.link)
     const eye = column(world, 3)
     const pose = poseOf(eye, plus(eye, unit(column(world, 2))))
     const p = new Projection(pose, 'perspective', { left: 0, top: 0, width, height }, fovDeg, unit(column(world, 1)), near, far)
+    return { matrix: p.matrix, lens: { width, height, focal: focalPx(camera), eye, right: p.right, up: p.up, forward: p.forward } }
+  }
+
+  capture(id: string, asDepth?: boolean): Promise<CameraFrame | null> {
+    const camera = this.cameras.get(id)
+    const depth = asDepth ?? camera?.depth
+    const key = `${depth ? 'depth' : 'colour'} ${id}`
+    const previous = this.pending.get(key)
+    if (previous) return previous
+    const aim = this.aim(camera)
+    if (!camera || !aim) return Promise.resolve(null)
+    const { width, height, far, noise } = camera
+    const { matrix, lens } = aim
     const promise = (depth
-      ? this.readDepth(p.matrix, width, height, far, noise, (Math.random() * 0xffffffff) >>> 0)
-          .then((mm): CameraFrame | null => this.cameras.get(id) === camera ? { camera, mm } : null)
-      : this.read(p.matrix, width, height)
-          .then((rgba): CameraFrame | null => this.cameras.get(id) === camera ? { camera, rgba } : null)
-    ).finally(() => this.pending.delete(id))
-    this.pending.set(id, promise)
+      ? this.readDepth(matrix, width, height, far, noise, (Math.random() * 0xffffffff) >>> 0)
+          .then((mm): CameraFrame | null => this.cameras.get(id) === camera ? { camera, lens, mm } : null)
+      : this.read(matrix, width, height)
+          .then((rgba): CameraFrame | null => this.cameras.get(id) === camera ? { camera, lens, rgba } : null)
+    ).finally(() => this.pending.delete(key))
+    this.pending.set(key, promise)
     return promise
   }
 }

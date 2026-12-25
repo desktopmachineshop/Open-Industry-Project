@@ -1,6 +1,7 @@
 import type { PartInstance, SceneJSON, SimRate } from '../core/types'
 import type { PartPackage } from '../core/parts/partPackage'
 import type { PackageEdit } from './scenePatch'
+import type { CameraResult } from '../core/vision/cameraResult'
 import type { CargoDeformation, CargoShapeRef, ConveyorMotion, FrameBeamHit, FrameDressing } from '../core/frame'
 import type { BreakpointHit, FlowBreakpoints, FlowFact } from '../core/flow/flowFacts'
 import type { TagChange } from '../core/live/tagChanges'
@@ -147,6 +148,9 @@ export type MainToWorker =
   | { type: 'setDrivenTags'; tags: string[] }
   // C-interaction: a pilot-mode "use" on a custom interactive part; the worker pulses ctx.used() next tick.
   | { type: 'usePart'; partId: string; link?: string }
+  /** What a Vision Camera's reader found in one picture (core/vision/cameraResult.ts). The page reads the picture, so
+   *  the result is an input: a replay repeats it with no picture. */
+  | ({ type: 'cameraResult'; partId: string } & CameraResult)
   | { type: 'dispense'; partId: string; link: string }
   // Attach a compiled-on-arrival ST program to the running world: the worker compiles the source and
   // interleaves its fixed-period scans between physics steps (PlcHost). The main thread validated the
@@ -313,6 +317,9 @@ export type WorkerToMain =
       // the unit load each body anchors (frameWire.ts); none = no body anchors one
       loads?: readonly (string | null)[]
       loadsKept?: true
+      // the code printed on each box (core/frame.ts BoxFrame.labels); none = no box has one
+      labels?: readonly (string | null)[]
+      labelsKept?: true
       marks?: Record<string, Record<string, number | boolean | string>>
       // published while paused: a held edit (a gizmo drag teleporting a body, a live scene edit) changed the
       // world and the view has to catch up, or a Step advanced it by one step. Neither says anything about how

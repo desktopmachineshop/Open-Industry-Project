@@ -3,7 +3,7 @@
 // while no client asks.
 
 import { focalPx } from '../../core/parts/partCamera'
-import type { CameraFeedInfo, CameraFrame } from '../../render/api'
+import type { CameraFeedInfo, CameraPicture } from '../../render/api'
 
 export type CameraFormat = 'jpeg' | 'png'
 
@@ -44,7 +44,7 @@ function withIntrinsics(c: CameraFeedInfo): LiveCameraInfo {
 }
 
 /** The cameras of the parts `feeds` draws. `time`: the simulated seconds now. Depth cameras always emit 16-bit PNG. */
-export function liveCameras(feeds: { list(): CameraFeedInfo[]; capture(id: string): Promise<CameraFrame | null> }, time: () => number): LiveCameras {
+export function liveCameras(feeds: { list(): CameraFeedInfo[]; capture(id: string): Promise<CameraPicture | null> }, time: () => number): LiveCameras {
   return {
     list: () => feeds.list().map(withIntrinsics),
     async frame(id, format, quality) {

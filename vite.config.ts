@@ -264,8 +264,9 @@ export default defineConfig({
         // on that first import instead of for every visitor
         // Only browsers without a usable WebGPU device need the WebGL translation module.
         // Shipped UI locale packs load lazily on demand (editor/locales/index.ts), so only the active language caches.
+        // The label reader (editor/vision/vision.worker.ts, 1 MB) is only for a scene whose Vision Camera is read.
         // The general worker is available offline. Cache the linked engine when a scene first needs it.
-        globIgnores: ['**/occt-import-js-*.wasm', '**/usd_wasm_bg-*.wasm', '**/oip_webgl_bg-*.wasm', '**/locale-*.js', '**/oipWorld-*.wasm'],
+        globIgnores: ['**/occt-import-js-*.wasm', '**/usd_wasm_bg-*.wasm', '**/oip_webgl_bg-*.wasm', '**/locale-*.js', '**/oipWorld-*.wasm', '**/zxing_reader-*.wasm'],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         // The SPA lives under /app/; its deep links (e.g. /app/?scene=demo) must fall back
         // to the app shell, not the marketing landing. Falling back to /index.html would serve
@@ -281,7 +282,7 @@ export default defineConfig({
         // 3D assets are too large to precache; cache them on first use instead.
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => /^\/assets\/(?:oipWorld-[\w-]+\.wasm|catalog-[\w-]+\.json)$/.test(url.pathname),
+            urlPattern: ({ url }) => /^\/assets\/(?:(?:oipWorld|zxing_reader)-[\w-]+\.wasm|catalog-[\w-]+\.json)$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'oip-simulation-modules',

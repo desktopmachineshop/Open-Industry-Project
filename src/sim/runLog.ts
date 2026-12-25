@@ -53,7 +53,7 @@ const checkpointCommand = {
   setTags: 0, setDrivenTags: 0, forceTag: 0, setForces: 0, writePlcVars: 0, freezeBody: 0, moveBody: 0,
   runProgram: 1, stopProgram: 2, applyProgram: 3, setScanPeriod: 4, rebindProgram: 5,
   holdBody: 0, setHoldTarget: 0, grabBody: 0, setGrabbedPose: 0, releaseBody: 0, controlMachinePlc: 0,
-  update: 6, updatePatch: 6, adopt: 6, setPilotBody: 6, dispense: 0, usePart: 0, reloadPackage: 0,
+  update: 6, updatePatch: 6, adopt: 6, setPilotBody: 6, dispense: 0, usePart: 0, cameraResult: 0, reloadPackage: 0,
 } satisfies Record<RunInput['type'], number>
 
 /** Keep structured commands in their original representation. The Rust log

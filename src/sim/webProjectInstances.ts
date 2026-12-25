@@ -1,5 +1,6 @@
 import type { RuntimeInput, RuntimeInstance } from './apiRuntime'
 import { decodeFullFrame, type readWorldPacket } from './nativeWorldFrame'
+import type { RunInput } from './runInputs'
 import type { RunLog } from './runLog'
 import type { PackageSourceEdit } from './scenePatch'
 
@@ -7,6 +8,7 @@ type ProjectCommand<Source> =
   | { type: 'fieldInput'; name: string; value: number | string | boolean }
   | Exclude<RuntimeInput, { type: 'usePart' }>
   | { type: 'usePart'; partId: string }
+  | Extract<RunInput, { type: 'cameraResult' }>
   | { type: 'reloadPackage'; pkg: Source }
 
 // The lower-level bridge also accepts editor provenance. Core edits carry only source.

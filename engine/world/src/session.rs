@@ -466,6 +466,7 @@ impl<P: Output> Run<P> {
                 | "holdBody"
                 | "setHoldTarget"
                 | "setPilotBody"
+                | "cameraResult"
                 | "grabBody"
                 | "setGrabbedPose"
                 | "releaseBody"
@@ -652,6 +653,7 @@ impl<P: Output> Run<P> {
                         | "rebindProgram"
                         | "setHoldTarget"
                         | "setPilotBody"
+                        | "cameraResult"
                 ) {
                     self.motion.stop();
                 }

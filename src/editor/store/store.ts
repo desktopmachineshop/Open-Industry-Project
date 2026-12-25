@@ -37,6 +37,7 @@ import {
   GRIDSNAP_KEY,
   LIVESNAP_KEY,
   SHOWGRID_KEY,
+  SHOWCAMERAS_KEY,
   SHOWNOTES_KEY,
   SHOWSTATS_KEY,
   SPACE_KEY,
@@ -71,7 +72,7 @@ export const AUTOSAVE_KEY = 'oip-web/autosave'
 // The preference / clipboard / user-package storage keys (and their read/write helpers) live in the
 // store modules (storePrefs / storeClipboard / storePackages); the keys stay re-exported here so
 // existing './store' imports keep working unchanged.
-export { FACESNAP_KEY, FLOWARROWS_KEY, GRIDSNAP_KEY, LIVESNAP_KEY, SHOWGRID_KEY, SHOWNOTES_KEY, SHOWSTATS_KEY, SPACE_KEY, TRACKBALL_KEY, TREETYPES_KEY } from './storePrefs'
+export { FACESNAP_KEY, FLOWARROWS_KEY, GRIDSNAP_KEY, LIVESNAP_KEY, SHOWCAMERAS_KEY, SHOWGRID_KEY, SHOWNOTES_KEY, SHOWSTATS_KEY, SPACE_KEY, TRACKBALL_KEY, TREETYPES_KEY } from './storePrefs'
 export { CLIPBOARD_KEY } from './storeClipboard'
 export { USERPKG_KEY } from './storePackages'
 
@@ -992,6 +993,12 @@ export class EditorStore {
     if (showNotes === this.state.showNotes) return
     this.setState({ showNotes })
     persistPref(SHOWNOTES_KEY, String(showNotes))
+  }
+
+  toggleShowCameras(): void {
+    const showCameras = !this.state.showCameras
+    this.setState({ showCameras })
+    persistPref(SHOWCAMERAS_KEY, String(showCameras))
   }
 
   toggleShowNotes(): void {

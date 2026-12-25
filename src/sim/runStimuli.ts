@@ -28,7 +28,7 @@ export function runStimuli(log: RunLog, duration = log.end / log.hz) {
         uses.push({ at, part: input.partId, ...(input.link !== undefined ? { link: input.link } : {}) })
         break
       case 'freezeBody': case 'holdBody': case 'moveBody': case 'setHoldTarget': case 'setPilotBody':
-      case 'setForces': case 'forceTag': case 'writePlcVars': case 'controlMachinePlc':
+      case 'setForces': case 'forceTag': case 'writePlcVars': case 'controlMachinePlc': case 'cameraResult':
         actions.push({ at, ...input })
         break
       case 'runProgram':

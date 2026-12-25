@@ -11,7 +11,10 @@ use serde::Deserialize;
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
-use std::{collections::HashMap, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
+
+/// The attribute whose value is printed on a box.
+const LABEL_MARK: &str = "code";
 
 mod grips;
 pub(crate) use grips::GripPort;
@@ -339,10 +342,30 @@ impl Product {
         self.set_mark(name, &Value::Bool(true));
     }
 
-    fn set_mark(&mut self, name: &str, value: &Value) {
+    /// True when the mark changed.
+    fn set_mark(&mut self, name: &str, value: &Value) -> bool {
         let marks = self.marks.get_or_insert_with(Default::default);
-        if marks.get(name) != Some(value) {
+        let changed = marks.get(name) != Some(value);
+        if changed {
             Arc::make_mut(marks).insert(name.to_owned(), value.clone());
+        }
+        changed
+    }
+
+    /// The code printed on a box. The view draws it as a label.
+    pub(super) fn label(&self) -> Option<Cow<'_, str>> {
+        if self.spec.kind != 0 {
+            return None;
+        }
+        match self.marks.as_ref()?.get(LABEL_MARK)? {
+            Value::String(s) if !s.trim().is_empty() => Some(s.as_str().into()),
+            Value::Number(n) => Some(
+                ryu_js::Buffer::new()
+                    .format(n.as_f64()?)
+                    .to_owned()
+                    .into(),
+            ),
+            _ => None,
         }
     }
 
@@ -513,8 +536,9 @@ impl Cargo {
 
     pub(super) fn mark_hit(&mut self, row: usize, key: &str, value: Value) {
         let anchor = self.boxes[row].anchor;
+        let mut changed = false;
         if anchor == 0 {
-            self.boxes[row].set_mark(key, &value);
+            changed = self.boxes[row].set_mark(key, &value);
         } else {
             // A joined load shares marks. Do not overwrite an incompatible
             // attribute on a piece hidden behind the one the beam saw.
@@ -533,9 +557,13 @@ impl Cargo {
             }
             for item in &mut self.boxes {
                 if item.anchor == anchor {
-                    item.set_mark(key, &value);
+                    changed |= item.set_mark(key, &value);
                 }
             }
+        }
+        // The labels are published with the layout.
+        if changed && key == LABEL_MARK {
+            self.layout_revision += 1;
         }
     }
 

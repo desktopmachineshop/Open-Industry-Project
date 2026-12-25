@@ -1,4 +1,5 @@
 import { physicsHints, webCompatibilityReason } from './physicsSignature'
+import type { CameraResult } from '../core/vision/cameraResult'
 import type { RunLog } from './runLog'
 import { isCargoPackage, type PartPackage } from '../core/parts/partPackage'
 import { scriptOnlyChange } from '../core/parts/partReload'
@@ -290,6 +291,7 @@ export class SimClient {
           ...(this.frameWire.dressings ? { dressings: this.frameWire.dressings } : {}),
           ...(this.frameWire.shapes ? { shapes: this.frameWire.shapes, shapeRefs: this.frameWire.shapeRefs } : {}),
           ...(this.frameWire.loads ? { loads: this.frameWire.loads } : {}),
+          ...(this.frameWire.labels ? { labels: this.frameWire.labels } : {}),
         }
         // A frame queued before an edit or pause may arrive after the command.
         const current = msg.rigLayout === this.rigLayout
@@ -801,6 +803,12 @@ export class SimClient {
   usePart(partId: string, link?: string): void {
     if (!this._running) return
     this.post({ type: 'usePart', partId, ...(link !== undefined ? { link } : {}) })
+  }
+
+  /** What a Vision Camera's reader found in a picture of this run (editor/vision/visionSession.ts). */
+  cameraResult(partId: string, result: CameraResult): void {
+    if (!this._running) return
+    this.post({ type: 'cameraResult', partId, ...result })
   }
 
   /**
