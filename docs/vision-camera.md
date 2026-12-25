@@ -87,8 +87,8 @@ runs can therefore differ by a few scans. Each result is recorded as an input of
 repeats it exactly and needs no picture. In a project test, give the results with `cameraResult` actions
 ([project-tests.md](project-tests.md)).
 
-A scene with a JavaScript part runs in compatibility mode, where the camera does not set its tags and the boxes made in
-the run have no printed label. The camera window says so.
+A scene with a JavaScript part runs in compatibility mode, where the camera reads nothing. Its tags
+stay off, zero or empty, and the boxes made in the run have no printed label. The camera window says so.
 
 ## Where it is in the code
 

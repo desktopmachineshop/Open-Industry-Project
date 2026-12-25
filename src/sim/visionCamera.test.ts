@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { PROJECT_VERSION, serializeProject, validateProject } from '../core/project/project'
 import { testActions } from '../core/project/testActions'
 import { emptyScene } from '../core/scene/scene'
+import { registerPackage } from '../core/parts/partRegistry'
 import type { SceneJSON, SdkPart } from '../core/types'
 import { buildPackage } from './buildPackage'
 import { linked, linkedReview } from './fixtures/linkedWorld'
 import type { MainToWorker } from './protocol'
 import { shippedBehavior } from './shippedParts.node'
+import loadContacts from './contactModule'
 import { openWebProject } from './webProject'
+import { SimWorld } from './world'
 
 // What the Rust world does with a Vision Camera's readings. The page takes and reads the pictures
 // (editor/vision/visionSession.ts), so here each reading is given.
@@ -54,6 +57,19 @@ describe('a Vision Camera in the running world', () => {
     const empty = await tags(20, 5)
     expect(empty).toMatchObject({ Read: false, Label: 'B-7', Count: 2, Box: false, Boxes: 0, BoxLabel: '', Pictures: 2 })
     expect(empty['Age']).toBeCloseTo(0.23, 6)
+  })
+
+  it('starts with the same tags in compatibility mode', async () => {
+    const line = scene()
+    const run = await linked(line)
+    await run.step(5, 1)
+    for (const pkg of packages) registerPackage(pkg, true)
+    const world = new SimWorld(await loadContacts(), line, { hz: 60 })
+    try {
+      for (let i = 0; i < 5; i++) world.step()
+      expect(world.frame().tags!['cam']).toEqual(run.frames.records.tags!['cam'])
+      expect(Object.keys(world.frame().tags!['cam']!).sort()).toEqual(Object.values(TAGS).sort())
+    } finally { world.dispose() }
   })
 
   it('leaves the tags of a camera without any alone, and a camera that has gone', async () => {
