@@ -12,6 +12,7 @@ export class FrameTemplate {
   positions?: Float32Array
   quats?: Float32Array
   shapes?: (string | null)[]
+  shapeRefs?: BoxFrame['shapeRefs']
   partIds: (string | null)[] = []
   readonly authored: LiveBox[] = []
   marks?: BoxFrame['marks']
@@ -117,9 +118,10 @@ export function buildFrame(
   const { ids, halfExtents, colors, kinds, caps } = layoutViews(buffer, count, shared)
   if (rebuild) {
     template.authored.length = 0
-    const layout = writeLayout({ ids, halfExtents, colors, kinds, caps }, boxes, template.authored)
+    const layout = writeLayout({ ids, halfExtents, colors, kinds, caps }, boxes, shapeRefs, template.authored)
     template.partIds = layout.partIds
     template.shapes = layout.shapes
+    template.shapeRefs = layout.shapeRefs
     if (!shared) template.buffer = buffer.slice(0)
     template.rev = rev
   }
@@ -141,32 +143,36 @@ export function buildFrame(
     template.marks = publication ? next : undefined
     template.marksDirty = !publication
   }
-  const refs = shapes && shapeRefs.size > 0 ? Object.fromEntries(shapeRefs) : undefined
+  const refs = template.shapeRefs
   const frame: BoxFrame = { count, ids, positions, quats, halfExtents, colors, kinds, caps, partIds, simTime, ...(dressings ? { dressings } : {}), ...(marks ? { marks } : {}), ...(shapes ? { shapes } : {}), ...(refs ? { shapeRefs: refs } : {}), ...(loads ? { loads } : {}) }
   template.stream.publish(frame, moved)
   return frame
 }
 
-function writeLayout(views: ReturnType<typeof layoutViews>, boxes: readonly LiveBox[], authored?: LiveBox[]) {
+/** The references are those of the boxes here. One made earlier for a box that has left is not among them. */
+function writeLayout(views: ReturnType<typeof layoutViews>, boxes: readonly LiveBox[], refs: ReadonlyMap<string, CargoShapeRef>, authored?: LiveBox[]) {
   const partIds: (string | null)[] = []
   let shapes: (string | null)[] | undefined
+  let shapeRefs: Record<string, CargoShapeRef> | undefined
   for (let i = 0; i < boxes.length; i++) {
     const box = boxes[i]!
     partIds.push(box.partId ?? box.ownerId)
     if (box.partId) authored?.push(box)
-    if (box.shapeKey !== undefined) (shapes ??= new Array<string | null>(boxes.length).fill(null))[i] = box.shapeKey
+    if (box.shapeKey !== undefined) {
+      (shapes ??= new Array<string | null>(boxes.length).fill(null))[i] = box.shapeKey
+      const ref = refs.get(box.shapeKey)
+      if (ref) (shapeRefs ??= {})[box.shapeKey] = ref
+    }
     writeAppearance(views, i, box)
   }
-  return { partIds, shapes }
+  return { partIds, shapes, shapeRefs }
 }
 
 export function cargoLayout(boxes: readonly LiveBox[], refs: ReadonlyMap<string, CargoShapeRef>) {
   const count = boxes.length
   const buffer = new ArrayBuffer(count * (7 * Float32Array.BYTES_PER_ELEMENT + 2))
   const views = layoutViews(buffer, count, true)
-  const { partIds, shapes } = writeLayout(views, boxes)
-  const shapeRefs = shapes && refs.size ? Object.fromEntries(refs) : undefined
-  return { count, ...views, partIds, shapes, shapeRefs }
+  return { count, ...views, ...writeLayout(views, boxes, refs) }
 }
 
 function layoutViews(buffer: ArrayBufferLike, count: number, separatePoses: boolean) {

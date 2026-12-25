@@ -159,6 +159,7 @@ export async function captureScene(scene: SceneJSON, frames: readonly BoxFrame[]
   const atlas = new Atlas(assets.signal, wake)
   // Released cargo can still be visible in earlier samples. Pin its layers.
   table.textures = { bind: surface => atlas.pages.bind(surface), release: wake, trim: wake }
+  atlas.codes.pinned = true
   const warehouse = new Warehouse(table, assets, atlas, wake)
   const factory = new Factory(table, assets, atlas, wake)
   try {

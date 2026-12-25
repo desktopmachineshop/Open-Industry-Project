@@ -173,6 +173,7 @@ impl Part {
         let mut sensors = Sensors::deserialize(cfg).map_err(|e| format!("{id} sensors: {e}"))?;
         if let Behavior::Device(d) = &behavior {
             sensors.sink = d.sink_zone().map(str::to_owned);
+            sensors.facing = d.reads_facing();
         }
         sensors.bind(rig.as_deref());
         if let Behavior::Device(d) = &mut behavior {

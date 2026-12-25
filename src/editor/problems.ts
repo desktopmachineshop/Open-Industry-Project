@@ -46,6 +46,7 @@ import { machineAssemblyIssues } from '../plc/machineInterfaces'
 import type { RuntimePartDiagnostic } from '../core/parts/partDiagnostics'
 import { shortestHeldIntervalSec } from '../plc/scanSettings'
 import { defineMessages, t } from '../core/i18n'
+import type { CodeFinding } from './codeFindings'
 
 const M = defineMessages('problem', {
   subjectProgram: 'Program',
@@ -80,6 +81,17 @@ const M = defineMessages('problem', {
   bindRetired: '@bind was retired, so this comment binds nothing: wire a part to the variable by its name instead',
   partDoesNotBuild: 'does not build: {message}',
   partNewerSdk: 'made with a newer version of the app (Part SDK level {level}; this app has {current}), so it may use something this app lacks. Update the app if it misbehaves',
+  codeText: '{type} cannot hold "{text}", so no code is printed',
+  codeTextGs1: 'GS1-128 cannot hold "{text}", so no code is printed: check the application identifiers in brackets, or leave them out',
+  codeLong: '"{text}" is too long for {type}, so no code is printed: shorten it, or print a QR Code or a Data Matrix',
+  codeBlank: 'no code is printed, because the box has no value for its attribute {attribute}: give the code a text, or have the spawner give the attribute a value',
+  codeShrunk: 'the printed label is larger than the face it is on, so it shrinks to {width} by {height} mm',
+  idMixed: 'Unique ID replaces the values that the cycle list gives {attribute}: give the ID an attribute of its own to keep both',
+  idSame: 'gives the same IDs as {other}: change the prefix or the first number of one of them',
+  idRepeated: {
+    one: 'gives the same IDs as {other} after {count} item: change the prefix or the first number of one of them',
+    other: 'gives the same IDs as {other} after {count} items: change the prefix or the first number of one of them',
+  },
   partRefMissing: '"{label}" points at {target}, which is not in this scene, so it does nothing: pick another part in the Inspector',
 })
 
@@ -158,6 +170,41 @@ export interface ProblemsInput {
   /** the tests the project keeps: a tag only a test reads or drives is not an `unread` / `undriven` warning, as the
    *  check-wiring CLI counts it (core/project/projectTestTags.ts) */
   readonly tests?: readonly TestSpec[]
+  /** what is wrong with the printed codes and serial numbers ({@link codesOf}) */
+  readonly codes?: readonly CodeFinding[]
+}
+
+/** The symbology names as they are written everywhere. */
+const CODE_NAMES = { qr: 'QR Code', dataMatrix: 'Data Matrix', code128: 'Code 128', gs1128: 'GS1-128' } as const // i18n-ok
+
+function codeMessage(f: CodeFinding, labelOf: (partId: string) => string): string {
+  switch (f.kind) {
+    case 'text':
+    case 'long': {
+      const text = f.text.length > 40 ? f.text.slice(0, 40) + '…' : f.text
+      return t(f.kind === 'long' ? M.codeLong : f.type === 'gs1128' ? M.codeTextGs1 : M.codeText, { type: CODE_NAMES[f.type], text })
+    }
+    case 'blank': return t(M.codeBlank, { attribute: f.attribute })
+    case 'shrunk': return t(M.codeShrunk, { width: Math.round(f.width * 1000), height: Math.round(f.height * 1000) })
+    case 'mixed': return t(M.idMixed, { attribute: f.attribute })
+    case 'repeated': return f.after ? t(M.idRepeated, { other: labelOf(f.other), count: f.after }) : t(M.idSame, { other: labelOf(f.other) })
+  }
+}
+
+/** Whether a part prints a code or numbers its items, or makes a product that prints one. */
+function usesCodes(part: PartInstance): boolean {
+  if (part.type !== 'part') return false
+  const own = getPackage(part.packageId)?.params
+  const get = (key: string) => part.params[key] ?? own?.[key]?.default
+  const product = get('product'), settings = get('productSettings')
+  const printed = typeof product === 'string' ? getPackage(product)?.params.codeType?.default : undefined
+  return get('uniqueId') === true || [get('codeType'), printed].some(type => type !== undefined && type !== 'none')
+    || (typeof settings === 'string' && settings.includes('codeType'))
+}
+
+/** The findings about printed codes, for {@link ProblemsInput.codes}. */
+export async function codesOf(parts: readonly PartInstance[]): Promise<readonly CodeFinding[]> {
+  return parts.some(usesCodes) ? (await import('./codeFindings')).codeFindings(parts) : []
 }
 
 /** The offset of a 1-based line and column in `src`, or undefined when the line is past its end (the part of a
@@ -610,6 +657,10 @@ export function collectProblems(input: ProblemsInput, known?: ProgramFacts): Pro
   // a spawner or a magazine whose product is not a cargo part of the project makes nothing at Play, and says nothing
   for (const f of productFindings(input.parts)) {
     problems.push({ key: `product:${f.partId}:${f.key}`, severity: 'error', group: 'Parts', subject: f.partName ?? f.partId, message: `${f.key}: ${f.why}`, parts: [f.partId] })
+  }
+
+  for (const f of input.codes ?? []) {
+    problems.push({ key: `code:${f.part}:${f.kind}`, severity: 'warning', group: 'Parts', subject: labelOf(f.part), message: codeMessage(f, labelOf), parts: f.kind === 'repeated' ? [f.part, f.other] : [f.part] })
   }
 
   // what nothing above could look at

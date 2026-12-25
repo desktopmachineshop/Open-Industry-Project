@@ -347,6 +347,17 @@ fn shade_material(p: Surface, front: bool, film: bool, mask: bool) -> ViewPixel 
     return view_pixel(display_dithered(c.rgb,c.a,p.pos.xy),p.pos);
 }
 
+// Where to sample a texture that holds one texel per module of a printed code.
+// The middle of a texel gives the module's own value. The blend into the next
+// one is a screen pixel wide, so an edge is as sharp close up as at a distance.
+fn module_point(uv: vec2f, du: vec2f, dv: vec2f) -> vec2f {
+    let size = vec2f(textureDimensions(maps).xy);
+    let at = uv*size;
+    let seam = floor(at + .5);
+    let pixel = clamp((abs(du) + abs(dv))*size, vec2f(1e-6), vec2f(1.));
+    return (seam + clamp((at - seam)/pixel, vec2f(-.5), vec2f(.5)))/size;
+}
+
 // Keep the reflected image linear. It receives exposure once, with the slab.
 fn radiance(p: Surface, front: bool, film: bool, mask: bool, mirror: bool) -> vec4f {
     let dx = dpdx(p.world);
@@ -383,7 +394,9 @@ fn radiance(p: Surface, front: bool, film: bool, mask: bool, mirror: bool) -> ve
     if ((flags & 0x08000000u) != 0u) {
         tile = projected_tile(p.coord, tx, ty, layer);
     } else if (layer > 0u) {
-        tile = textureSampleGrad(maps,tiles,p.uv.xy,layer,du,dv);
+        var at = p.uv.xy;
+        if (!packed && (flags & 0x10000000u) == 0u && (flags & 0x2000u) != 0u) { at = module_point(at,du,dv); }
+        tile = textureSampleGrad(maps,tiles,at,layer,du,dv);
     }
     if (mask && (((flags & 32u) != 0u && !front) || ((flags & 64u) != 0u && front) ||
         ((flags & 128u) == 0u && tile.a * p.color.a < 0.49))) { discard; }

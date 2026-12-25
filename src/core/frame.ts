@@ -1,4 +1,5 @@
 import type { SquashEdges } from './rig/rigSquash'
+import { LABEL_MARK, printedCode, type PrintedCode } from './codes/printedCode'
 import { motionTrig, portableMath } from './motionTrig'
 import { fitLoad, wrapAnchor } from './cargoWrap'
 import type { WrapBody } from './cargoWrap'
@@ -119,6 +120,8 @@ export interface CargoView {
   body?: { key: string; pieces: CargoPiece[]; friction: number; params: Record<string, ParamValue> }
   /** CARGO_CAP_* bits ({@link cargoCapsOf}) */
   caps: number
+  /** the code printed on it, with the text it has when nothing gives the box another */
+  code?: PrintedCode
   /** how far a body of its shape set on it sits lower than its height (a stacking tote's foot), if it nests */
   nestDepth?: number
 }
@@ -373,7 +376,11 @@ export function cargoView(part: PartInstance): CargoView | null {
   const b = pkg.geometry.size
   const soft = pkg.geometry.cargoKind === 'bag' ? { softParcel: true as const, bagFill: bagFill(part.params.fill ?? pkg.params.fill?.default) }
     : pkg.params.cargoModel?.type === 'enum' && (part.params.cargoModel ?? pkg.params.cargoModel.default) === 'softParcel' ? { softParcel: true as const } : null
-  return { kind: CARGO_KIND_BOX, halfExtents: [num('length', b.length) / 2, num('height', b.height) / 2, num('width', b.width) / 2], color, mass: num('mass', 10), attributes: attrs.values, attributeTypes: attrs.types, ...what, ...soft }
+  const code = printedCode(pkg, part.params)
+  // What a printed code says is the box's value of the attribute it shows.
+  if (code?.text) attrs.values[code.attribute] = code.text
+  else if (code) code.text = String(attrs.values[code.attribute] ?? '')
+  return { kind: CARGO_KIND_BOX, halfExtents: [num('length', b.length) / 2, num('height', b.height) / 2, num('width', b.width) / 2], color, mass: num('mass', 10), attributes: attrs.values, attributeTypes: attrs.types, ...what, ...soft, ...(code && { code }) }
 }
 
 /** The friction of the body a product gets. */
@@ -659,13 +666,11 @@ export interface BoxFrame {
   /** what each key in `shapes` is: the product and params it was made from, so the view draws a part's own visual and
    *  the editor makes a selected spawned body that part. Every key this run has used, not only this frame's. */
   shapeRefs?: Readonly<Record<string, CargoShapeRef>>
-  /** length count; the code printed on top of each box ({@link LABEL_MARK}), null for none. Absent when no box has
+  /** length count; the attribute each box shows by itself (codes/printedCode.ts LABEL_MARK), null for a box without
+   *  one and for a box with a code chosen in its settings, which is in its shape reference. Absent when no box has
    *  one. Read-only, shared like partIds. */
   labels?: readonly (string | null)[]
 }
-
-/** The product attribute whose value is printed on a box as a QR label. The engine publishes it by this name too. */
-export const LABEL_MARK = 'code'
 
 /** The label a box with these attributes carries, or null. */
 export function cargoLabel(kind: number, marks: Readonly<Record<string, CargoMarkValue>>): string | null {
@@ -775,7 +780,7 @@ function authoredFrame(parts: readonly PartInstance[], loads?: WrappedLoads): Bo
       shapes[i] = key
       ;(shapeRefs ??= {})[key] ??= { packageId: part.packageId, params: view.body ? view.body.params : (part.params as Record<string, ParamValue>) }
     }
-    const label = cargoLabel(view.kind, view.attributes)
+    const label = view.code ? null : cargoLabel(view.kind, view.attributes)
     if (label !== null) (labels ??= new Array<string | null>(count).fill(null))[i] = label
     const p3 = i * 3
     ids[i] = authoredCargoId(part.id)

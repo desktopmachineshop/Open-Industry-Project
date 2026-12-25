@@ -79,6 +79,7 @@ export function cargoConfig(world: ReturnType<SimWorld['initialBindings']>, proj
       local: b.local && [...b.local.p, ...b.local.q],
       spec: {
         ...(b.soft && parcelSpec([b.hx, b.hy, b.hz], b.bagFill)),
+        ...(b.code && { code: { ...b.code, params: registry.shapeRefs.get(b.shapeKey!)!.params } }),
         product: b.product, half: [b.hx, b.hy, b.hz], kind: b.kind, caps: b.caps,
         color: b.color, partId: b.partId ?? b.ownerId, owned: !!b.ownerId, shape: b.shapeKey,
         mass: b.mass, friction: b.friction, sensor: sensor(b.pieces),
@@ -144,6 +145,7 @@ export function cargoConfig(world: ReturnType<SimWorld['initialBindings']>, proj
       spec: {
         ...(view.softParcel && parcelSpec([hx, hy, hz], view.bagFill)),
         ...(Object.keys(view.attributes).length && { attributes: view.attributes }),
+        ...(view.code && { code: { ...view.code, params } }),
         product: s.part, half: view.halfExtents, kind: view.kind, caps: view.caps,
         shape: key, color: s.color ?? hexToRgb(view.color),
         mass: s.mass ?? view.mass, friction: viewFriction(view), pieces: pieces(shape),

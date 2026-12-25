@@ -12,6 +12,7 @@ import type { LogicTags } from './signalNames'
 import type { TravelBinding } from './travelCount'
 import type { DeckCurve } from './deckCurve'
 import type { CargoPiece } from '../core/cargoBody'
+import type { PrintedCode } from '../core/codes/printedCode'
 import type { BeamBounds, BeamEmitter } from './cargoSensing'
 import type { ConveyorEntry } from '../core/geometry/collisionShapes'
 import { packageRev } from '../core/parts/partRegistry'
@@ -83,6 +84,8 @@ export interface LiveBox {
    *  core/cargoBody.ts cargoShapeKey, which a unit join or split rebuilds its collider from). Absent for a body nothing
    *  made as a product (a test's spawnBoxAt). */
   shapeKey?: string
+  /** the code printed on it when it was made: a later mark does not print it again. Absent for none. */
+  code?: PrintedCode
   /** CARGO_CAP_* bits (core/frame.ts cargoCapsOf): what it is to the machines around it, read instead of its kind */
   caps: number
   /** the pieces of its own shape a beam is cast against, in its frame (a pallet's deck, blocks and runners, a tote's

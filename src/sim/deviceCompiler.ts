@@ -79,7 +79,7 @@ export function compileDevice(source: string, def: PartDefinition, p: Record<str
       const { drive, reader } = result
       if (drive?.kind === 'turntable' && (real.has(drive.done) || real.has(drive.enable))) return
       if (drive?.kind === 'flex' && (real.has(drive.full) || real.has(key(String(p.runTag))) || real.has(key(String(p.releaseTag))))) return
-      if (reader?.kind === 'scanner' && real.has(reader.read)) return
+      if (reader?.kind === 'scanner' && (real.has(reader.read) || real.has(reader.miss))) return
       return result
     } else {
       try {

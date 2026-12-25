@@ -31,12 +31,21 @@ oip BarcodeScanner {
     label: "Code attribute",
     desc: "The product attribute the label carries, read off each case into the label tag as it is printed, and into the code tag when it is a number or digits in text. A case without it reads an empty label and 0."
   };
+  param checkFacing: bool = false {
+    label: "Code must face the head",
+    desc: "Off, a case is read whichever way it is turned. On, it is read only while the code printed on it is in the read zone, faces the head within 60 degrees and has nothing between it and the head. The head looks down, so that is a code on top. A case that leaves the scan line unread pulses the no read tag."
+  };
   param showBeam: bool = false { label: "Show scan line", desc: "Draw the scan line across the conveyor. A viewing aid only." };
   param beamColor: color = "#f2bd0f" { label: "Beam color", desc: "Paint of the crossbeam the head hangs from." };
   output readTag: bool = "" {
     label: "Good read tag (pulse)",
     group: "Comms",
     desc: "Goes true for a quarter of a second each time a case is read. Take its rising edge to count or to act on a read."
+  };
+  output noReadTag: bool = "" {
+    label: "No read tag (pulse)",
+    group: "Comms",
+    desc: "Goes true for a quarter of a second when a case leaves the scan line without a read. Only with Code must face the head on."
   };
   output countTag: dint = "" {
     label: "Read count tag",

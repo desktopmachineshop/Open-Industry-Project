@@ -1,6 +1,6 @@
 //! Reuse the catalog floor and contact settings. Everything specific to a
 //! project part is derived from its own source and authored rig.
-mod controls;
+pub(super) mod controls;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 

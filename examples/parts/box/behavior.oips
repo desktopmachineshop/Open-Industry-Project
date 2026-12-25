@@ -27,6 +27,57 @@ oip Box {
     label: "Color",
     desc: "Tint over the cardboard texture. White leaves it untinted."
   };
+  param codeType: enum = "none" {
+    label: "Code", group: "Printed code",
+    options: [
+      { value: "none", label: "None" },
+      { value: "qr", label: "QR Code" },
+      { value: "dataMatrix", label: "Data Matrix" },
+      { value: "code128", label: "Code 128" },
+      { value: "gs1128", label: "GS1-128" }
+    ],
+    desc: "Print a machine-readable code on a white label on the box. With None, a box whose attribute named code has a value shows it as a QR Code on the middle of its top. A camera sees it as it is drawn, so vision software can read it from the picture. A rigid box only."
+  };
+  param codeText: string = "" {
+    label: "Text", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },
+    desc: "What the code says, and the value the box starts with for the attribute below. A value the spawner gives a box for that attribute replaces it. A bar code holds about 18 characters. For GS1-128, text that starts with \"(\" is read as application identifiers, \"(01)09501101530003(21)5\", and any other text goes under (91)."
+  };
+  param codeAttribute: string = "code" {
+    label: "Prints attribute", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },
+    desc: "The product attribute the code shows, as it is when the box is made. A barcode scanner reads the attribute named code unless it is told another."
+  };
+  param codeFace: enum = "top" {
+    label: "Face", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },
+    options: [
+      { value: "top", label: "Top" },
+      { value: "bottom", label: "Bottom" },
+      { value: "front", label: "Front (+Z)" },
+      { value: "back", label: "Back (-Z)" },
+      { value: "right", label: "Right (+X)" },
+      { value: "left", label: "Left (-X)" }
+    ],
+    desc: "The face the label is on."
+  };
+  param codeX: number = 0 {
+    unit: "m", min: -5, max: 5, step: 0.01, label: "Across", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },
+    desc: "Middle of the label from the middle of the face, to the right as you look at the face. On the top and the bottom that is along X. A label that would hang over the edge moves back onto the face."
+  };
+  param codeY: number = 0 {
+    unit: "m", min: -5, max: 5, step: 0.01, label: "Up", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },
+    desc: "Middle of the label from the middle of the face, upwards as you look at the face. On the top, up is towards the back (-Z). On the bottom it is towards the front."
+  };
+  param codeWidth: number = 0.1 {
+    unit: "m", min: 0.005, max: 5, step: 0.005, label: "Label width", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },
+    desc: "Width of the white label, with the blank margin the code needs. A QR Code or a Data Matrix is as high as it is wide. A label larger than the face shrinks to fit."
+  };
+  param codeHeight: number = 0.04 {
+    unit: "m", min: 0.005, max: 5, step: 0.005, label: "Label height", group: "Printed code", visibleWhen: { param: "codeType", is: ["code128", "gs1128"] },
+    desc: "Height of the bars."
+  };
+  param codeTurn: number = 0 {
+    unit: "°", min: -180, max: 180, step: 1, label: "Turn", group: "Printed code", visibleWhen: { param: "codeType", is: ["qr", "dataMatrix", "code128", "gs1128"] },
+    desc: "Turn of the label on the face, positive counter-clockwise as you look at it."
+  };
 
   passive;
 }

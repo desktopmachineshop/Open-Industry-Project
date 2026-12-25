@@ -49,6 +49,11 @@ pub(super) fn configure(row: &mut Value, part: &Value) -> Option<()> {
         shape.body(&mut row["layout"]["bodies"][1], mass)?;
         shape
     };
+    // A placed box carries its starting marks itself.
+    let item = &mut row["cargo"]["stock"][0];
+    if let Some(marks) = item["spec"].as_object_mut()?.remove("attributes") {
+        item["marks"] = marks;
+    }
     row["cargo"]["shapeRefs"] = refs;
     row["layout"]["stock"][0] = json!(shape.half);
     Some(())
@@ -169,6 +174,26 @@ mod tests {
 
     fn part(id: &str, kind: &str, params: Value) -> Value {
         json!({"id":id,"type":"part","position":[0,1,0],"rotationY":0,"packageId":format!("oip.{kind}"),"params":params})
+    }
+
+    #[test]
+    fn a_placed_box_with_a_code_prints_its_text_and_carries_it_as_a_mark() {
+        for (params, text) in [
+            (json!({"codeType":"qr","codeText":"A-1"}), Some("A-1")),
+            (json!({"codeType":"qr"}), Some("")),
+            (json!({"codeType":"none","codeText":"A-1"}), None),
+        ] {
+            let mut item = part("a", "box", params);
+            item["position"] = json!([1, 1.2, 0]);
+            let line = json!([part("belt", "belt-conveyor", json!({})), item]);
+            let world = crate::World::from_plan(compile(line).unwrap()).unwrap();
+            assert_eq!(world.is_guided(), text.is_none());
+            let Some(text) = text else { continue };
+            let row = &world.cargo.boxes[0];
+            assert_eq!(row.printed.as_ref().unwrap().text, text);
+            let mark = row.marks.as_ref().and_then(|m| m.get("code"));
+            assert_eq!(mark.and_then(Value::as_str).unwrap_or(""), text);
+        }
     }
 
     #[test]

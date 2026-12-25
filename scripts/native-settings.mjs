@@ -129,6 +129,11 @@ try {
     'polybags': bag,
     'an area of tumbled polybags': { ...bag, orientation: 'any', releaseFrom: 'area', areaLength: 2, areaWidth: 2, perRelease: 9 },
     'labelled boxes': { mixAttribute: 'lot,ok', mixValues: '003|true,004|false', boxColors: '#ff0000,#00ff00', randomColors: true },
+    'numbered boxes': { uniqueId: true, idPrefix: 'S-', idStart: 98, idDigits: 2, perRelease: 3, mixAttribute: 'code,lot', mixValues: '1|A,2|B' },
+    'numbered boxes with codes': { uniqueId: true, productSettings: '{"codeType":"qr","codeFace":"front"}' },
+    'boxes with codes from a list': { mixAttribute: 'code', mixValues: '003,004', productSettings: '{"codeType":"code128"}', randomSize: true },
+    'an area of numbered boxes': { uniqueId: true, productSettings: '{"codeType":"gs1128"}', releaseFrom: 'area', areaLength: 1.5, areaWidth: 1.5, perRelease: 9, arrangement: 'scattered', orientation: 'any' },
+    'numbered pallets': { product: 'oip.pallet', uniqueId: true },
     'turned pallets': { product: 'oip.pallet', turn: 20, turnSpread: 10, fixedRate: false },
     'tumbled boxes': { orientation: 'any', randomSize: true, fixedRate: false },
     'tumbled pallets': { product: 'oip.pallet', orientation: 'any' },
@@ -142,6 +147,18 @@ try {
     const feed = part('unit', 'oip.box-spawner', { position: [0, 1.6, 0], params: { ...params, boxesPerMinute: 120 } })
     add('box spawner with ' + name, false, feed)
     add('box spawner with ' + name + ' beside a tilted belt', true, feed, tilted)
+  }
+  // The scanner reads what the boxes show, so its count and its tags end up in the state.
+  const code = (id, x, params) => part(id, 'oip.box', { position: [x, 1.2, 0], params: { length: 0.4, codeType: 'qr', codeText: id, ...params } })
+  const deck = part('deck', 'oip.belt-conveyor', { position: [-2, 1, 0], params: { segments: [[5, 0]] } })
+  for (const [name, params] of [['any code', {}], ['codes that face it', { checkFacing: true }]]) {
+    const scanner = part('unit', 'oip.barcode-scanner', { position: [0, 0, 0], params: { surfaceHeight: 1, codeTag: 'Code', countTag: 'Count', readTag: 'Read', noReadTag: 'Missed', ...params } })
+    const line = [scanner, deck, code('30', -0.5, {}), code('40', -1.1, { codeFace: 'front' })]
+    add('barcode scanner that reads ' + name, false, ...line)
+    add('barcode scanner that reads ' + name + ' beside a tilted belt', true, ...line, tilted)
+    // No code is chosen, so each box shows its number by itself.
+    const feed = part('feed', 'oip.box-spawner', { position: [-0.5, 1.6, 0], params: { length: 0.4, uniqueId: true, idPrefix: '', boxesPerMinute: 60 } })
+    add('barcode scanner that reads ' + name + ' from serial numbers', false, scanner, deck, feed)
   }
   // A script's own spawner releases through the same queue.
   registerPackage({ ...getPackage('oip.box-spawner'), id: 'test.dump', origin: undefined, behavior: `oip Dump {

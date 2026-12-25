@@ -48,6 +48,10 @@ renderer against the browser on the same scenes.
   transform, linear RGBA and four material words. [Texture pages](industrial-fidelity.md)
   hold up to 256 standard layers or 64 detail layers. The renderer can change the rows, material fields, scrolling
   offsets, vertex data and camera without retransmitting the scene.
+* A surface with the `MODULES` flag takes its texture as one texel per module of
+  a [printed code](cargo-bodies.md#printed-codes). The shader blends two modules over one
+  screen pixel at their edge, so the code stays sharp when it is enlarged. Smaller than one
+  pixel to the module it samples like any other texture.
 * For selection framing, thumbnails and asset fitting, the [scene compiler](../src/render/scene/bounds.ts)
   collects model matrices and local mesh bounds in batches of 64. The [Rust drawing module](../engine/drawing/src/mesh.rs)
   computes each world axis from the three local intervals in double precision.

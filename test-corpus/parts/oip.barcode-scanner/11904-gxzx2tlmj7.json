@@ -1,0 +1,257 @@
+{
+  "format": 7,
+  "id": "oip.barcode-scanner",
+  "name": "Barcode Scanner",
+  "params": {
+    "width": {
+      "default": 1,
+      "desc": "The gap between the two columns, across the direction of travel. Wider than the conveyor, so the columns stand clear of its legs.",
+      "label": "Clear width (m)",
+      "max": 3,
+      "min": 0.4,
+      "step": 0.01,
+      "type": "number"
+    },
+    "surfaceHeight": {
+      "default": 0.8,
+      "desc": "Height of the conveying surface under the arch: the bottom of the read zone.",
+      "label": "Conveyor height (m)",
+      "max": 2,
+      "min": 0.2,
+      "step": 0.01,
+      "type": "number"
+    },
+    "clearance": {
+      "default": 0.6,
+      "desc": "From the conveying surface up to the scanner head. The tallest load must pass under it; the read zone fills that height.",
+      "label": "Clearance (m)",
+      "max": 2,
+      "min": 0.2,
+      "step": 0.01,
+      "type": "number"
+    },
+    "readDepth": {
+      "default": 0.5,
+      "desc": "How far along the direction of travel (local Z) the read window reaches, centred under the head. A case is read as it crosses the scan line once its CENTRE is in the window, and the scan window lights while one is.",
+      "label": "Read depth (m)",
+      "max": 2,
+      "min": 0.1,
+      "step": 0.05,
+      "type": "number"
+    },
+    "codeMark": {
+      "default": "code",
+      "desc": "The product attribute the label carries, read off each case into the label tag as it is printed, and into the code tag when it is a number or digits in text. A case without it reads an empty label and 0.",
+      "label": "Code attribute",
+      "type": "string"
+    },
+    "checkFacing": {
+      "default": false,
+      "desc": "Off, a case is read whichever way it is turned. On, it is read only while the code printed on it is in the read zone, faces the head within 60 degrees and has nothing between it and the head. The head looks down, so that is a code on top. A case that leaves the scan line unread pulses the no read tag.",
+      "label": "Code must face the head",
+      "type": "boolean"
+    },
+    "showBeam": {
+      "default": false,
+      "desc": "Draw the scan line across the conveyor. A viewing aid only.",
+      "label": "Show scan line",
+      "type": "boolean"
+    },
+    "beamColor": {
+      "default": "#f2bd0f",
+      "desc": "Paint of the crossbeam the head hangs from.",
+      "label": "Beam color",
+      "type": "color"
+    },
+    "readTag": {
+      "default": "",
+      "desc": "Goes true for a quarter of a second each time a case is read. Take its rising edge to count or to act on a read.",
+      "dir": "out",
+      "group": "Comms",
+      "label": "Good read tag (pulse)",
+      "stType": "BOOL",
+      "type": "tag"
+    },
+    "noReadTag": {
+      "default": "",
+      "desc": "Goes true for a quarter of a second when a case leaves the scan line without a read. Only with Code must face the head on.",
+      "dir": "out",
+      "group": "Comms",
+      "label": "No read tag (pulse)",
+      "stType": "BOOL",
+      "type": "tag"
+    },
+    "countTag": {
+      "default": "",
+      "desc": "Running total of cases read this run. It only ever climbs.",
+      "dir": "out",
+      "group": "Comms",
+      "label": "Read count tag",
+      "stType": "DINT",
+      "type": "tag"
+    },
+    "codeTag": {
+      "default": "",
+      "desc": "The code on the label of the last case read, set on the same scan the good-read pulse rises. It holds until the next read.",
+      "dir": "out",
+      "group": "Comms",
+      "label": "Code tag (the last code read)",
+      "stType": "DINT",
+      "type": "tag"
+    },
+    "labelTag": {
+      "default": "",
+      "desc": "The label of the last case read as it is printed, letters and all, for a STRING variable. Set on the same scan the good-read pulse rises, and it holds until the next read.",
+      "dir": "out",
+      "group": "Comms",
+      "label": "Label tag (the last label read, as text)",
+      "stType": "STRING",
+      "type": "tag"
+    }
+  },
+  "behavior": "oip BarcodeScanner {\n  param width: number = 1 {\n    min: 0.4,\n    max: 3,\n    step: 0.01,\n    label: \"Clear width (m)\",\n    desc: \"The gap between the two columns, across the direction of travel. Wider than the conveyor, so the columns stand clear of its legs.\"\n  };\n  param surfaceHeight: number = 0.8 {\n    min: 0.2,\n    max: 2,\n    step: 0.01,\n    label: \"Conveyor height (m)\",\n    desc: \"Height of the conveying surface under the arch: the bottom of the read zone.\"\n  };\n  param clearance: number = 0.6 {\n    min: 0.2,\n    max: 2,\n    step: 0.01,\n    label: \"Clearance (m)\",\n    desc: \"From the conveying surface up to the scanner head. The tallest load must pass under it; the read zone fills that height.\"\n  };\n  param readDepth: number = 0.5 {\n    min: 0.1,\n    max: 2,\n    step: 0.05,\n    label: \"Read depth (m)\",\n    desc: \"How far along the direction of travel (local Z) the read window reaches, centred under the head. A case is read as it crosses the scan line once its CENTRE is in the window, and the scan window lights while one is.\"\n  };\n  param codeMark: string = \"code\" {\n    label: \"Code attribute\",\n    desc: \"The product attribute the label carries, read off each case into the label tag as it is printed, and into the code tag when it is a number or digits in text. A case without it reads an empty label and 0.\"\n  };\n  param checkFacing: bool = false {\n    label: \"Code must face the head\",\n    desc: \"Off, a case is read whichever way it is turned. On, it is read only while the code printed on it is in the read zone, faces the head within 60 degrees and has nothing between it and the head. The head looks down, so that is a code on top. A case that leaves the scan line unread pulses the no read tag.\"\n  };\n  param showBeam: bool = false { label: \"Show scan line\", desc: \"Draw the scan line across the conveyor. A viewing aid only.\" };\n  param beamColor: color = \"#f2bd0f\" { label: \"Beam color\", desc: \"Paint of the crossbeam the head hangs from.\" };\n  output readTag: bool = \"\" {\n    label: \"Good read tag (pulse)\",\n    group: \"Comms\",\n    desc: \"Goes true for a quarter of a second each time a case is read. Take its rising edge to count or to act on a read.\"\n  };\n  output noReadTag: bool = \"\" {\n    label: \"No read tag (pulse)\",\n    group: \"Comms\",\n    desc: \"Goes true for a quarter of a second when a case leaves the scan line without a read. Only with Code must face the head on.\"\n  };\n  output countTag: dint = \"\" {\n    label: \"Read count tag\",\n    group: \"Comms\",\n    desc: \"Running total of cases read this run. It only ever climbs.\"\n  };\n  output codeTag: dint = \"\" {\n    label: \"Code tag (the last code read)\",\n    group: \"Comms\",\n    desc: \"The code on the label of the last case read, set on the same scan the good-read pulse rises. It holds until the next read.\"\n  };\n  output labelTag: string = \"\" {\n    label: \"Label tag (the last label read, as text)\",\n    group: \"Comms\",\n    desc: \"The label of the last case read as it is printed, letters and all, for a STRING variable. Set on the same scan the good-read pulse rises, and it holds until the next read.\"\n  };\n\n  draw {\n    // An arch over the conveyor: two columns of slotted aluminium profile on floor plates, and a beam across their\n    // tops. The scanner head hangs under the middle of the beam with its window at the clearance height. The origin is\n    // on the floor, in the middle of the arch.\n    mesh columns { material: \"housing\" };\n    mesh beam { material: \"cap\", colorParam: \"beamColor\" };\n    // Everything dark, such as the scanner head, the brackets, the bolts and the slots of the columns.\n    mesh dark { material: \"head\" };\n    mesh window { material: \"lens\", lamps: [{ name: \"scan\", emissive: [1, 0.05, 0.03] }] };\n    mesh beacon { material: \"lens\", lamps: [{ name: \"read\", emissive: [0.1, 1, 0.2] }] };\n\n    let bevel = 0.003;\n    let plate = 0.012;\n    // The columns end under the beam, 0.12 m above the underside of the window. If they went on into the beam, the\n    // faces that both have in common would flicker.\n    let top = surfaceHeight + clearance + 0.12;\n\n    // A hex nut or bolt head, `across` wide over its flats.\n    fn hex(axis: number, center: vec3, across: number, height: number) {\n      let r = across / sqrt(3);\n      lathe dark(axis, 6, 0, false, [[0, -height / 2], [r, -height / 2], [r, height / 2], [0, height / 2]], center);\n    }\n\n    bevelBox beam(vec3(width + 0.1, 0.08, 0.1), vec3(0, top + 0.04, 0), bevel);\n\n    // Both sides are drawn alike, with X pointing into the arch from the middle of the column.\n    for i in 0..2 {\n      place (vec3((i - 0.5) * (width + 0.05), 0, 0), axisAngle(vec3(0, 1, 0), i * pi)) {\n        bevelBox columns(vec3(0.05, top - plate, 0.1), vec3(0, (plate + top) / 2, 0), bevel, [\"y-\", \"y+\"]);\n        bevelBox columns(vec3(0.14, plate, 0.22), vec3(0, plate / 2, 0), bevel, [\"y-\"]);\n        // The end cap of the beam.\n        bevelBox dark(vec3(0.008, 0.074, 0.094), vec3(-0.029, top + 0.04, 0), bevel, [\"x+\"]);\n\n        // The slots in the four faces of the column are dark strips.\n        let low = plate + 0.02;\n        let high = top - 0.01;\n        for face in [-1, 1] {\n          box dark(vec3(0.0016, high - low, 0.008), vec3(face * 0.0256, (low + high) / 2, 0));\n          box dark(vec3(0.008, high - low, 0.0016), vec3(0, (low + high) / 2, face * 0.0506));\n\n          // An anchor through the floor plate: washer, nut and the end of the stud.\n          box dark(vec3(0.03, 0.003, 0.03), vec3(0, 0.0135, face * 0.08));\n          hex(\"y\", vec3(0, 0.0205, face * 0.08), 0.02, 0.011);\n          hex(\"y\", vec3(0, 0.03, face * 0.08), 0.011, 0.008);\n\n          // A corner bracket between the column and the beam, with two bolts.\n          extrude dark(\"z\", face * 0.05, face * 0.054, [[0.025, top], [0.105, top], [0.025, top - 0.08]]);\n          hex(\"z\", vec3(0.077, top - 0.014, face * 0.057), 0.014, 0.006);\n          hex(\"z\", vec3(0.039, top - 0.052, face * 0.057), 0.014, 0.006);\n        }\n      }\n    }\n\n    // The scanner head, with Y counted from the underside of its window.\n    place (vec3(0, surfaceHeight + clearance, 0)) {\n      box window(vec3(0.2, 0.01, 0.06), vec3(0, 0.005, 0));\n      // From the bottom up: the bezel of the window, the body, and the bracket that holds the body under the beam.\n      bevelBox dark(vec3(0.24, 0.012, 0.096), vec3(0, 0.016, 0), bevel);\n      bevelBox dark(vec3(0.22, 0.08, 0.09), vec3(0, 0.052, 0), bevel);\n      bevelBox dark(vec3(0.1, 0.028, 0.07), vec3(0, 0.106, 0), bevel, [\"y+\"]);\n      for side in [-1, 1] {\n        // Three cooling fins, and a bolt up into the beam.\n        for z in [-0.03, 0, 0.03] { box dark(vec3(0.012, 0.052, 0.004), vec3(side * 0.116, 0.061, z)); }\n        hex(\"y\", vec3(side * 0.03, 0.117, side * 0.045), 0.014, 0.006);\n      }\n      // The cable leaves the body through a hex gland and goes up into the beam.\n      hex(\"y\", vec3(0.075, 0.098, 0), 0.01905, 0.012);\n      lathe dark(\"y\", 10, 0, true, [[0, 0.104], [0.005, 0.104], [0.005, 0.12], [0, 0.12]], vec3(0.075, 0, 0));\n    }\n\n    // The beacon for a good read stands on a collar on top of the beam.\n    let foot = vec3(0, top + 0.08, 0);\n    lathe dark(\"y\", 20, 0, true, [[0, 0], [0.037, 0], [0.037, 0.008], [0, 0.008]], foot);\n    lathe beacon(\"y\", 16, 0, true, [[0, 0], [0.03, 0], [0.03, 0.03], [0.02, 0.05], [0, 0.056]], foot);\n  }\n  controller scanner;\n}\n",
+  "geometry": {
+    "kind": "rig",
+    "links": [
+      {
+        "name": "surface",
+        "shape": {
+          "kind": "frame"
+        },
+        "offset": [
+          0,
+          0.8,
+          0
+        ],
+        "offsetParams": [
+          {
+            "axis": 1,
+            "param": "surfaceHeight"
+          }
+        ]
+      },
+      {
+        "name": "read",
+        "parent": "surface",
+        "shape": {
+          "kind": "frame"
+        },
+        "offset": [
+          0,
+          0.3,
+          0
+        ],
+        "offsetParams": [
+          {
+            "axis": 1,
+            "param": "clearance",
+            "scale": 0.5
+          }
+        ],
+        "zone": {
+          "size": [
+            1,
+            0.6,
+            0.5
+          ],
+          "sizeParams": [
+            {
+              "axis": 0,
+              "param": "width"
+            },
+            {
+              "axis": 1,
+              "param": "clearance"
+            },
+            {
+              "axis": 2,
+              "param": "readDepth"
+            }
+          ]
+        }
+      },
+      {
+        "name": "scanLine",
+        "parent": "surface",
+        "shape": {
+          "kind": "frame"
+        },
+        "offset": [
+          -0.5,
+          0.05,
+          0
+        ],
+        "offsetParams": [
+          {
+            "axis": 0,
+            "param": "width",
+            "scale": -0.5
+          }
+        ],
+        "beam": {
+          "range": 1,
+          "rangeParam": "width",
+          "showParam": "showBeam",
+          "axis": [
+            1,
+            0,
+            0
+          ]
+        }
+      }
+    ],
+    "joints": [],
+    "bounds": {
+      "length": 1.17,
+      "width": 0.2,
+      "top": 1.66
+    }
+  },
+  "category": "Devices",
+  "materials": [
+    {
+      "id": "housing",
+      "color": [
+        0.479,
+        0.509,
+        0.539
+      ],
+      "metalness": 0.6,
+      "roughness": 0.35
+    },
+    {
+      "id": "head",
+      "color": [
+        0.06,
+        0.065,
+        0.075
+      ],
+      "metalness": 0.2,
+      "roughness": 0.5
+    },
+    {
+      "id": "cap",
+      "color": [
+        0.888,
+        0.508,
+        0.005
+      ],
+      "metalness": 0.1,
+      "roughness": 0.45
+    },
+    {
+      "id": "lens",
+      "color": [
+        0.18,
+        0.18,
+        0.18
+      ],
+      "metalness": 0,
+      "roughness": 0.3
+    }
+  ],
+  "sdk": {
+    "level": 66,
+    "of": "v2:8744:1o8z4irvinl"
+  }
+}

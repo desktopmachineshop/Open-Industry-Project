@@ -7,6 +7,7 @@ use allocations::{ALLOCATIONS, steady};
 
 mod scans {
     mod contact;
+    mod facing;
     mod guided;
 }
 

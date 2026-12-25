@@ -18,14 +18,22 @@ struct Controller {
 }
 
 /// Spawner settings that an older copy of the part does not have.
-const ADDED_FEED: [&str; 6] = [
+const ADDED_FEED: [&str; 11] = [
     "releaseFrom",
     "areaLength",
     "areaWidth",
     "arrangement",
     "orientation",
     "perRelease",
+    "uniqueId",
+    "idAttribute",
+    "idPrefix",
+    "idStart",
+    "idDigits",
 ];
+
+/// Scanner settings that an older copy of the part does not have.
+const ADDED_SCAN: [&str; 2] = ["checkFacing", "noReadTag"];
 
 /// Vision Camera settings that an older copy of the part does not have.
 const ADDED_CAMERA: [&str; 17] = [
@@ -134,13 +142,16 @@ const CONTROLLERS: &[Controller] = &[
         fields: &[
             (
                 "number",
-                "boxesPerMinute length width height mass turn turnSpread areaLength areaWidth perRelease",
+                "boxesPerMinute length width height mass turn turnSpread areaLength areaWidth perRelease idStart idDigits",
             ),
             (
                 "boolean",
-                "fixedRate randomColors randomSize disable keepSpacing",
+                "fixedRate randomColors randomSize disable keepSpacing uniqueId",
             ),
-            ("string", "product productSettings mixAttribute mixValues"),
+            (
+                "string",
+                "product productSettings mixAttribute mixValues idAttribute idPrefix",
+            ),
             ("color", "boxColor boxColors"),
             ("enum", "release releaseFrom arrangement orientation"),
             ("partRef", "conveyorId"),
@@ -219,9 +230,9 @@ const CONTROLLERS: &[Controller] = &[
         fields: &[
             ("number", "width surfaceHeight clearance readDepth"),
             ("string", "codeMark"),
-            ("boolean", "showBeam"),
+            ("boolean", "showBeam checkFacing"),
             ("color", "beamColor"),
-            ("out:BOOL", "readTag"),
+            ("out:BOOL", "readTag noReadTag"),
             ("out:DINT", "countTag codeTag"),
             ("out:STRING", "labelTag"),
         ],
@@ -272,6 +283,7 @@ impl Controller {
         match self.name {
             "camera" => ADDED_CAMERA.contains(&name),
             "boxFeed" | "palletFeed" => ADDED_FEED.contains(&name),
+            "scanner" => ADDED_SCAN.contains(&name),
             _ => false,
         }
     }

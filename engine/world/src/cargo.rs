@@ -13,7 +13,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
-/// The attribute whose value is printed on a box.
+/// The attribute a box shows by itself when no code is chosen for it.
 const LABEL_MARK: &str = "code";
 
 mod grips;
@@ -22,6 +22,8 @@ mod holds;
 mod parcels;
 use parcels::Parcels;
 pub(crate) mod loads;
+pub(crate) mod printed;
+use printed::{Code, Printed};
 #[cfg(test)]
 mod tests;
 mod variant_feed;
@@ -109,6 +111,8 @@ pub(super) struct Spec {
     /// The marks a new item of a project's product starts with.
     #[serde(default)]
     attributes: Option<Box<Tags>>,
+    #[serde(default)]
+    code: Option<Box<Code>>,
     half: [f64; 3],
     pub(super) kind: u32,
     pub(super) caps: u32,
@@ -154,6 +158,7 @@ impl Stock {
         let mut item = Product::loose(self.id, self.body, Arc::new(self.spec));
         item.anchor = self.anchor;
         item.marks = self.marks.filter(|m| !m.is_empty()).map(Arc::new);
+        item.print();
         item.local = self.local.map(|p| geo::Pose::read(&p));
         item
     }
@@ -310,6 +315,7 @@ pub struct Product {
     pub(super) load: Option<String>,
     pub(super) unit_id: Option<String>,
     pub(super) marks: Option<Arc<Tags>>,
+    pub(super) printed: Option<Arc<Printed>>,
 }
 
 type FallenProduct = (u32, [f32; 3], Option<String>, String);
@@ -330,8 +336,14 @@ impl Product {
             load: None,
             unit_id: None,
             marks: None,
+            printed: None,
             spec,
         }
+    }
+
+    /// Print the code with the marks the item starts with.
+    fn print(&mut self) {
+        self.printed = Printed::new(&self.spec, self.half, self.marks.as_deref());
     }
 
     pub(super) fn color(&self) -> [f64; 3] {
@@ -352,9 +364,10 @@ impl Product {
         changed
     }
 
-    /// The code printed on a box. The view draws it as a label.
+    /// The attribute a box shows by itself, as a QR code on its top. A box
+    /// whose settings ask for a code has that one instead.
     pub(super) fn label(&self) -> Option<Cow<'_, str>> {
-        if self.spec.kind != 0 {
+        if self.spec.kind != 0 || self.spec.soft || self.spec.code.is_some() {
             return None;
         }
         match self.marks.as_ref()?.get(LABEL_MARK)? {
@@ -367,6 +380,12 @@ impl Product {
             ),
             _ => None,
         }
+    }
+
+    /// The code a head can see on this item.
+    pub(super) fn code(&self) -> Option<Arc<Printed>> {
+        let own = || Printed::attribute(LABEL_MARK, self.label()?, self.half).into();
+        self.printed.clone().or_else(own)
     }
 
     fn row(&self, row: usize, d: &mut Vec<f64>) {
@@ -1161,6 +1180,7 @@ impl Source {
         item.half = release.half;
         item.color = release.color;
         item.marks = release.marks;
+        item.print();
         Ok(item)
     }
 }

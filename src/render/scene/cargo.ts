@@ -5,7 +5,6 @@ import { column, fromTRS, ident, times } from '../../core/geometry/affine'
 import { quatToYXZ } from '../../core/math'
 import { bagRestPositions, PARCEL_VERTICES } from '../../core/parcelMesh'
 import type { PartPackage } from '../../core/parts/partPackage'
-import { codeLabelSize } from '../../core/vision/codeLabel'
 import { getPackage, registryRevision } from '../../core/parts/partRegistry'
 import type { Vec3, Quat } from '../../core/rig/rigPose'
 import type { BoxPick } from '../api'
@@ -13,6 +12,7 @@ import { cargoBoxMesh } from '../parts/cargoBoxMesh'
 import { palletMesh } from '../parts/palletMesh'
 import { toteMesh } from '../parts/toteMesh'
 import { BagMesh } from './bagMesh'
+import { boxCode, labelMatrix, labelSurface, type BoxCode, type CodeCell } from './codeLabel'
 import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, POLYBAG_TEXTURES, PRESENT_PAPERS, PRESENT_RELIEF } from './cargoTextures'
 import { Film } from './film'
 import { quad } from './labels'
@@ -35,6 +35,8 @@ class Body {
   ref?: CargoShapeRef
   /** Its mesh holds its colour, so a new one needs a new mesh. */
   painted = false
+  /** The code printed on it. */
+  code?: CodeCell
   /** Picks the wrapping of a present. Unset on any other body. */
   wrap?: number
   readonly slots: { item: Instance<Target>; local?: number[]; tinted: boolean; dressing?: boolean }[] = []
@@ -97,6 +99,8 @@ function motion(before: BoxFrame, from: number, frame: BoxFrame, to: number) {
 
 const identity = ident()
 const box = mesh(cargoBoxMesh())
+// The left half of the carton texture has sample bar codes, which a decoder could take for the real one.
+const plainBox = mesh({ ...cargoBoxMesh(), uvs: cargoBoxMesh().uvs.map((v, i) => i % 2 || v >= .5 ? v : v + .5) })
 
 function isBag(ref: CargoShapeRef | undefined) {
   const geometry = ref && getPackage(ref.packageId)?.geometry
@@ -230,6 +234,7 @@ export class Cargo {
     b.row = -1
     // Film owns the sleeve and its world-space web, even when the anchor is replaced.
     for (const slot of b.slots) if (!slot.dressing) this.table.remove(slot.item)
+    if (b.code) this.templates.textures.codes?.release(b.code)
     if (b.partId) this.owners = undefined
     this.bodies.delete(b.id)
   }
@@ -247,11 +252,12 @@ export class Cargo {
       textures.map(maps.normal), textures.map(maps.roughness, packed ? undefined : 'roughness'))
   }
 
-  private carton(id: number) {
+  private carton(id: number, plain: boolean) {
     if (!this.cardboard) {
       const board = this.material(CARGO_BOX_TEXTURES)
       this.cardboard = [tiled(board, 1, 1), tiled(board, 1, 1, .5)]
     }
+    if (plain) return this.cardboard[0]
     // Choose the printed faces by body id. The vertex stage applies the offset
     // so even a mixed stack can share a single WebGL fragment material.
     return this.cardboard[Math.imul(id, 0x9e3779b1) < 0 ? 1 : 0]
@@ -327,30 +333,43 @@ export class Cargo {
       }
     }
     const pallet = kind === CARGO_KIND_PALLET, tote = kind === CARGO_KIND_TOTE
+    const code = kind === CARGO_KIND_BOX ? boxCode(ref, size, b.label) : null
     const geometry = pallet || tote
       ? this.shape(kind + ':' + size.join(','), () => mesh(pallet ? palletMesh(size[0], size[2], size[1]) : toteMesh(...size)))
-      : box
+      : code && !this.presents ? plainBox : box
     const surface = tote ? finish(0xffffff) : pallet
       ? this.wood ??= this.material(PALLET_TEXTURES)
-      : this.presents ? this.present(paperOf(b.wrap = wrap, ...b.tint)) : this.carton(id)
-    const local = geometry === box ? fromTRS(undefined, undefined, times(size, 0.5)) : undefined
+      : this.presents ? this.present(paperOf(b.wrap = wrap, ...b.tint)) : this.carton(id, !!code)
+    const local = geometry === box || geometry === plainBox ? fromTRS(undefined, undefined, times(size, 0.5)) : undefined
     const item = this.table.add(target, geometry, surface, local, true, b)
     this.tint(item, b.tint)
     b.slots.push({ item, local, tinted: true })
-    if (b.label !== null) this.print(b, target, b.label)
+    if (code) this.print(b, target, code)
   }
 
-  /** Stick the code's label on the middle of the top face, a hair above it so the two never flicker. */
-  private print(b: Body, target: Target, code: string) {
-    const layer = this.templates.textures.code?.(code)
-    if (layer === undefined) return
-    const side = codeLabelSize(b.size[0], b.size[2])
-    const local = fromTRS([0, b.size[1] / 2 + 0.001, 0], [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], [side, side, 1])
-    b.slots.push({ item: this.table.add(target, quad, finish(0xffffff, FRONT | RECEIVE, 1, layer), local, true, b), local, tinted: false })
+  /** The label goes on once the encoder is loaded. */
+  private print(b: Body, target: Target, code: BoxCode) {
+    const codes = this.templates.textures.codes
+    if (!codes) return
+    const add = () => {
+      const cell = codes.take(code.type, code.text)
+      if (!cell) return
+      b.code = cell
+      const local = labelMatrix(code.place)
+      b.slots.push({ item: this.table.add(target, quad, labelSurface(cell), local, true, b), local, tinted: false })
+    }
+    const loading = codes.ready()
+    if (!loading) return add()
+    const job = loading.then(() => {
+      if (this.bodies.get(b.id) !== b) return
+      add()
+      this.wake()
+    }).catch(e => this.report(e)).finally(() => this.pending.delete(job))
+    this.pending.add(job)
   }
 
   private report(error: unknown) {
-    if (!this.templates.assets.signal.aborted) console.warn('Cargo model load failed', error)
+    if (!this.templates.assets.signal.aborted) console.warn('Cargo drawing load failed', error)
   }
 
   /** Recordings may reuse their transfer buffers and do not publish dirty rows.
@@ -508,7 +527,7 @@ export class Cargo {
         this.bodies.set(id, b)
         // Authored ids differ from the run's. The run numbers authored cargo from 1 in scene order,
         // so the authored row gives a present the same paper before, during and after Play.
-        this.create(b, ref, deformation, kind === CARGO_KIND_BOX && !!shape && isBag(frame.shapeRefs?.[shape]), authored ? i + 1 : id)
+        this.create(b, ref ?? (shape ? frame.shapeRefs?.[shape] : undefined), deformation, kind === CARGO_KIND_BOX && !!shape && isBag(frame.shapeRefs?.[shape]), authored ? i + 1 : id)
       } else {
         b.seen = seen
         if (!published) b.setPose(frame, i)

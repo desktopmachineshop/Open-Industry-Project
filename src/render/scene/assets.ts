@@ -3,6 +3,7 @@ import { shippedFetchUrl } from '../../core/shippedAssets'
 import type { PartAsset, PartPattern } from '../../core/parts/partPackage'
 import { gateBuildingLoad, isSpeculativeWarm, noteSpeculativeFetch, trackModel } from '../assetActivity'
 import type { Layer } from './surface'
+import type { Codes } from './codeLabel'
 import type { Font } from './labels'
 import type { Model } from './model'
 import type { ModelResult } from './model.worker'
@@ -113,9 +114,8 @@ export interface SheetTile { column: number; row: number }
 
 export interface Textures {
   readonly font?: Font
+  readonly codes?: Codes
   map(source: Source, selection?: 'roughness' | SheetTile): Layer
   pattern(spec: PartPattern): Layer
-  /** the QR code of a text, white until the encoder has loaded */
-  code?(text: string): Layer
   embedded(key: string, image: { mime: string; bytes: Uint8Array<ArrayBuffer> }): Layer
 }

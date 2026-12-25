@@ -6,6 +6,7 @@ import { assetUrl, fetchAsset, SHEET_TILE_SIZE, type SheetTile, type Source, typ
 import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, PRESENT_PAPERS, PRESENT_RELIEF } from '../scene/cargoTextures'
 import type { MapSize, TextureRef } from '../scene/surface'
 import { TexturePages } from '../scene/texturePages'
+import { CodePages } from './codePages'
 import { GlyphPages } from './font'
 import { patternKey, patternPixels } from '../scene/pattern'
 import type { NativeImage } from './native'
@@ -78,6 +79,7 @@ function tile(ref: TextureRef) {
 
 export class Atlas implements Textures {
   readonly font = new GlyphPages((key, canvas) => this.paint(key, canvas))
+  readonly codes = new CodePages((key, canvas) => this.paint(key, canvas))
   private canvases = new Map<Tile, HTMLCanvasElement>()
   private sources = new Map<string, WeakRef<Tile>>()
   private sheets = new Map<string, { image: Promise<ImageBitmap>; readers: number }>()
@@ -249,26 +251,6 @@ export class Atlas implements Textures {
     for (let i = 0; i < pixels.length; i++) image.data[i] = toSrgb[pixels[i]!]!
     ctx.putImageData(image, 0, 0)
     t.pixels = texels(canvas)
-    return t
-  }
-
-  code(text: string) {
-    const key = 'code|' + text
-    const known = this.sources.get(key)?.deref()
-    if (known) return known
-    const t = this.allocate(key)
-    const done = isSpeculativeWarm() ? undefined : beginAssetLoad()
-    const job = import('../scene/codeLabel').then(({ codeCanvas }) => {
-      if (this.signal.aborted) return
-      this.canvases.set(t, codeCanvas(text, SIZE))
-      this.invalidate()
-    }).catch(error => {
-      if (!this.signal.aborted) console.warn('No label for code', text.slice(0, 100), error)
-    }).finally(() => {
-      this.pending.delete(job)
-      done?.()
-    })
-    this.pending.add(job)
     return t
   }
 

@@ -222,6 +222,59 @@ Older scripts can call `ctx.spawn({ kind })` without a product ID.
 size to a standard within 6 mm per dimension. An unmatched size becomes
 a box with the supplied dimensions.
 
+## Printed codes
+
+A rigid Box can show a QR Code, a Data Matrix, a Code 128 or a GS1-128 code on a
+white label. Set **Code** under **Printed code** on a placed Box, or in the
+**Product** settings of a Spawner. A Spawner with **Unique ID** on gives every
+item of any product a serial number of its own as an attribute, and the label
+prints it when both name the same attribute (`code` by default).
+
+With **Code** at None, a rigid box whose `code` attribute has a value still shows
+it: a QR Code on the middle of its top, over 60% of the shorter side and up to
+200 mm. This label follows the attribute during the run. Boxes that a scene in
+compatibility mode makes do not show it.
+
+- **Text.** A label with a chosen code shows the value its box has for **Prints attribute** at the
+  moment the box is made. **Text** supplies that value unless the Spawner gives
+  another. A mark that changes later does not print the label again. A box with
+  no value, or one the code cannot hold, has no label, and the Problems panel
+  says so.
+- **Serial numbers.** An ID is the prefix and then the number, padded with zeros
+  to **Digits**. The first item of a run gets **First number**, and each item
+  after it one more. A release area numbers an item when it has found room. The
+  numbers use no random draws, so every run gives the same ones.
+- **Place.** [`label.rs`](../engine/cargo-geometry/src/label.rs) places the label
+  for the renderer and for both simulation hosts. A label over the edge of its
+  face moves back onto it. One that is too large shrinks in proportion, clear of
+  the rounded edges.
+- **Encoding.** [`symbol.ts`](../src/core/codes/symbol.ts) turns a text into
+  modules, with the blank margin that the code's standard asks for. QR Codes use
+  error correction level M and can hold any text. The other three hold printable
+  ASCII. GS1-128 text that starts with `(` is read as application identifiers,
+  and other text goes under 91, which GS1 leaves to a company's own use. A symbol
+  has at most 256 modules across, about 18 letters in a bar code.
+- **Drawing.** [`codePages.ts`](../src/render/wgpu/codePages.ts) stores one texel
+  per module, and the shader keeps the edges of the modules sharp at any distance.
+  The label is part of the scene, so a Vision Camera's picture shows it with that
+  camera's own resolution, lens and light. The [camera gate](../e2e/verify-printed-codes.mjs)
+  reads the codes from such pictures with a decoder that shares no code with the
+  encoder.
+- **Identity.** The text is part of the box's entry in `shapeRefs`, so a box that
+  is selected during a run and kept still has its code. Each box with its own text
+  has its own entry, which goes away with the box.
+- **Scanning.** A Barcode Scanner reads the attribute whichever way the box is
+  turned. With **Code must face the head** on, it reads the label instead, chosen
+  or shown by itself. The
+  middle of the label has to be in the read zone, the label has to face the head
+  within 60 degrees, and nothing may stand between them. The head is over the
+  middle of the conveyor and looks down. An item that leaves the scan line unread
+  pulses **No read tag** for 0.25 s.
+
+Soft parcels and other products carry the attribute and show no label. A line
+whose boxes have codes or serial numbers runs on the contact solver and not on the
+guided lane solver, as one with a cycle list does.
+
 ## Assemblies
 
 Add an [`assembly` declaration](../src/core/parts/partPackage.ts) to the

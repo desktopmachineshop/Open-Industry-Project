@@ -73,6 +73,26 @@ oip ProductSpawner {
     label: "Random order", group: "Variety",
     desc: "Give each item a colour and a value drawn at random from the cycle lists instead of walking them in order."
   };
+  param uniqueId: bool = false {
+    label: "Unique ID", group: "Unique ID",
+    desc: "Give every item a serial number of its own, as an attribute that a scanner can read. A box shows the attribute named code as a QR Code on its top. For another code, place or size, choose a Code under Product. Every run gives the same numbers in the same order."
+  };
+  param idAttribute: string = "code" {
+    label: "Attribute", group: "Unique ID", visibleWhen: { param: "uniqueId", is: true },
+    desc: "The product attribute that holds the ID, always as text. The ID replaces a value from the lists above for the same attribute. A box prints the attribute named code unless its Printed code settings say another."
+  };
+  param idPrefix: string = "BOX-" {
+    label: "Prefix", group: "Unique ID", visibleWhen: { param: "uniqueId", is: true },
+    desc: "Text before the number. Give each spawner its own, or two of them hand out the same IDs."
+  };
+  param idStart: number = 1 {
+    min: 0, max: 999999999999, step: 1, label: "First number", group: "Unique ID", visibleWhen: { param: "uniqueId", is: true },
+    desc: "The number of the first item of a run. Each item after it is one higher."
+  };
+  param idDigits: number = 6 {
+    min: 1, max: 12, step: 1, label: "Digits", group: "Unique ID", visibleWhen: { param: "uniqueId", is: true },
+    desc: "Shorter numbers get leading zeros up to this many digits: 6 makes 000001. A longer number is never cut."
+  };
   param length: number = 0.6 {
     min: 0.1, step: 0.05, label: "Box length (m)", group: "Product", visibleWhen: { param: "product", is: "oip.box" },
     desc: "Extent along local X of each spawned box. Ignored while Random size is on."

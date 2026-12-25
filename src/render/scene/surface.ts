@@ -39,6 +39,9 @@ export const WORLD = 1 << 28
 // Without a physical finish this bit identifies a warehouse elevation.
 // The three low finish bits name its face in building coordinates.
 export const SHELL = 1 << 28
+// Without a physical finish or SHELL, the texture holds one texel per
+// module of a printed code and keeps hard edges when it is enlarged.
+export const MODULES = 1 << 13
 export const QUERY_ONLY = 1 << 29
 export const GLOW = 1 << 30
 export const FILM = 1 << 31

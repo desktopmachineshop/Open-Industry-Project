@@ -108,6 +108,22 @@ fn scrolling_uv_keeps_its_own_albedo_layer() {
     );
 }
 
+#[test]
+fn a_printed_code_is_matte_and_needs_its_layer() {
+    let label = Surface {
+        flags: 32 | 16 | 256 | crate::scene::MODULES,
+        albedo: 1,
+        light_map: 0x3400_3400,
+        light: 0.,
+    };
+    assert!(label.valid(2));
+    assert!(!label.valid(1));
+    for other in [1 << 10, 1 << 12, 1 << 14] {
+        let flags = label.flags | other;
+        assert!(!Surface { flags, ..label }.valid(2));
+    }
+}
+
 async fn textured_triangle(material: Surface) -> (crate::Renderer, wgpu::Texture) {
     let gpu = wgpu::Instance::default();
     let (_, device, queue) = crate::open_device(&gpu, None).await.unwrap();

@@ -1,4 +1,6 @@
 import { geometry } from '../core/cargoGeometry'
+import { printedCode } from '../core/codes/printedCode'
+import { getPackage } from '../core/parts/partRegistry'
 import { CARGO_KIND_BOX, CARGO_KIND_PALLET, cargoKindProduct } from '../core/frame'
 import type { ParamValue } from '../core/parts/partApi'
 import { releaseArea } from './builtinFeed'
@@ -54,13 +56,14 @@ export function fixedFeed(kind: FeedKind, p: Record<string, ParamValue>, key: (t
     if (typeof p.palletSize !== 'string') return
     request.params = { size: p.palletSize }
   } else {
-    if (p.boxColors || p.mixValues || p.randomSize || p.turnSpread || p.orientation === 'any' || releaseArea(p) ||
+    if (p.boxColors || p.mixValues || p.randomSize || p.turnSpread || p.orientation === 'any' || p.uniqueId || releaseArea(p) ||
         typeof p.length !== 'number' || typeof p.height !== 'number' || typeof p.width !== 'number' ||
         typeof p.turn !== 'number') return
     request.params = { length: p.length, height: p.height, width: p.width }
     if (kind === 'boxFeedWithModel' && typeof p.productSettings === 'string' && p.productSettings) {
       try {
         const settings = JSON.parse(p.productSettings)
+        if (settings && printedCode(getPackage(cargoKindProduct(CARGO_KIND_BOX)), settings)) return
         if (settings?.cargoModel === 'softParcel') request.params.cargoModel = 'softParcel'
       } catch { /* An invalid settings field uses the product defaults. */ }
     }

@@ -242,6 +242,7 @@ export class CargoRegistry {
   ): number {
     if (own && !this.shapeRefs.has(own.key)) {
       if (own.pieces) this.partShapes.set(own.key, buildPartCargoShape(own.pieces))
+      if (this.shapeRefs.size > 2 * this.boxes.length + 64) this.dropShapeRefs()
       this.shapeRefs.set(own.key, { packageId: own.product, params: own.params })
     }
     const body = softParcel
@@ -265,6 +266,13 @@ export class CargoRegistry {
     if (softParcel) this.parcels.add(born)
     this.relayer(born)
     return id
+  }
+
+  /** A box of a random size or with a code of its own brings a reference no other box uses. Drop those of boxes that
+   *  have gone. A part's own body keeps its reference, which goes with its collider. */
+  private dropShapeRefs(): void {
+    const live = new Set(this.boxes.map(b => b.shapeKey))
+    for (const key of this.shapeRefs.keys()) if (!live.has(key) && !this.partShapes.has(key)) this.shapeRefs.delete(key)
   }
 
   /** Put the body `box` is in on the object layer its load and its holder call for (assemblyBodies.ts cargoLayer):

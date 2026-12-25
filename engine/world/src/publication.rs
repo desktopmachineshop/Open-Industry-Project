@@ -112,7 +112,11 @@ impl World {
         let shapes = rows
             .iter()
             .map(|p| {
-                if p.spec.sampled_box {
+                if let Some(code) = &p.printed {
+                    refs.entry(code.key.clone())
+                        .or_insert_with(|| code.shape.clone());
+                    code.key.clone().into()
+                } else if p.spec.sampled_box {
                     let [length, height, width] = p.half.map(|n| n * 2.);
                     let mut params = json!({"length":length,"height":height,"width":width});
                     if p.spec.soft {
