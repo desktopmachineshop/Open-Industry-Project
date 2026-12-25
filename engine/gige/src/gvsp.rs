@@ -24,36 +24,57 @@ impl Block {
         self.data.len().div_ceil(self.step) as u32 + 2
     }
 
-    /// Write packet `n` into `out`, which it replaces. False when the block has no such packet.
-    pub fn write(&self, n: u32, out: &mut Vec<u8>) -> bool {
+    /// Packet `n` as its head and its share of the picture, or nothing when the block has no such packet.
+    pub fn packet(&self, n: u32) -> Option<(Head, &[u8])> {
         let last = self.packets() - 1;
-        if n > last {
-            return false;
-        }
-        let kind: u8 = if n == 0 { 1 } else if n == last { 2 } else { 3 };
-        out.clear();
-        out.extend_from_slice(&[0, 0]);
-        out.extend_from_slice(&self.id.to_be_bytes());
-        out.extend_from_slice(&((kind as u32) << 24 | n).to_be_bytes());
+        let mut head = Head { bytes: [0; 44], len: 0 };
+        let kind: u8 = match n {
+            0 => 1,
+            _ if n == last => 2,
+            _ if n < last => 3,
+            _ => return None,
+        };
+        head.add(&[0, 0]);
+        head.add(&self.id.to_be_bytes());
+        head.add(&((kind as u32) << 24 | n).to_be_bytes());
+        let mut data = &[][..];
         match kind {
             1 => {
                 // Payload type 1 is an image.
-                out.extend_from_slice(&[0, 0, 0, 1]);
-                out.extend_from_slice(&self.time.to_be_bytes());
+                head.add(&[0, 0, 0, 1]);
+                head.add(&self.time.to_be_bytes());
                 for v in [self.format as u32, self.width, self.height, self.x, self.y, 0] {
-                    out.extend_from_slice(&v.to_be_bytes());
+                    head.add(&v.to_be_bytes());
                 }
             }
             2 => {
-                out.extend_from_slice(&[0, 0, 0, 1]);
-                out.extend_from_slice(&self.height.to_be_bytes());
+                head.add(&[0, 0, 0, 1]);
+                head.add(&self.height.to_be_bytes());
             }
             _ => {
                 let from = (n as usize - 1) * self.step;
-                out.extend_from_slice(&self.data[from..(from + self.step).min(self.data.len())]);
+                data = &self.data[from..(from + self.step).min(self.data.len())];
             }
         }
-        true
+        Some((head, data))
+    }
+}
+
+/// What comes before the picture in a packet. The one of a leader is the longest.
+#[derive(Clone, Copy)]
+pub struct Head {
+    bytes: [u8; 44],
+    len: usize,
+}
+
+impl Head {
+    fn add(&mut self, bytes: &[u8]) {
+        self.bytes[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+        self.len += bytes.len();
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.bytes[..self.len]
     }
 }
 
@@ -75,21 +96,21 @@ mod tests {
         let data: Vec<u8> = (0..=255).cycle().take(2500).collect();
         let block = Block { id: 7, time: 1 << 40, format: PixelFormat::Mono8, x: 4, y: 8, width: 50, height: 50, data: data.clone(), step: 1000 };
         assert_eq!(block.packets(), 5);
-        let (mut p, mut whole) = (Vec::new(), Vec::new());
-        assert!(block.write(0, &mut p));
+        let packet = |n| block.packet(n).map(|(head, data)| [head.as_slice(), data].concat());
+        let p = packet(0).unwrap();
         assert_eq!(p[..8], [0, 0, 0, 7, 1, 0, 0, 0]);
         assert_eq!(p[8..12], [0, 0, 0, 1]);
         assert_eq!(p[12..20], (1u64 << 40).to_be_bytes());
         assert_eq!(p[20..24], 0x0108_0001u32.to_be_bytes());
         assert_eq!(p.len(), 44);
+        let mut whole = Vec::new();
         for n in 1..=3 {
-            assert!(block.write(n, &mut p));
+            let p = packet(n).unwrap();
             assert_eq!(p[4..8], (3 << 24 | n).to_be_bytes());
             whole.extend_from_slice(&p[8..]);
         }
         assert_eq!(whole, data);
-        assert!(block.write(4, &mut p));
-        assert_eq!(p[4..], [2, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 50]);
-        assert!(!block.write(5, &mut p));
+        assert_eq!(packet(4).unwrap()[4..], [2, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 50]);
+        assert!(packet(5).is_none());
     }
 }

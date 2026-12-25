@@ -612,6 +612,8 @@ export interface RigCamera {
     triggerParam?: string;
     /** Enum param that overrides `pixelFormat`. Its values are the names of the formats. */
     pixelFormatParam?: string;
+    /** The BOOL input whose rising edge is the camera's trigger while a tag is bound to it, and not a software trigger. */
+    triggerTagParam?: string;
 }
 
 /** The pixel formats of a colour camera, by their GenICam names. */

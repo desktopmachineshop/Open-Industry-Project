@@ -17,14 +17,15 @@ struct Controller {
     definition: &'static str,
 }
 
-/// Spawner settings that an older copy of the part does not have.
-const ADDED_FEED: [&str; 6] = [
+/// Settings of the spawner and the camera that an older copy of the part does not have.
+const ADDED: [&str; 7] = [
     "releaseFrom",
     "areaLength",
     "areaWidth",
     "arrangement",
     "orientation",
     "perRelease",
+    "triggerTag",
 ];
 
 const CONTROLLERS: &[Controller] = &[
@@ -90,7 +91,11 @@ const CONTROLLERS: &[Controller] = &[
     Controller {
         name: "camera",
         reactive: true,
-        fields: &[("number", "mountHeight reach tiltDeg fovDeg resX resY fps")],
+        fields: &[
+            ("number", "mountHeight reach tiltDeg fovDeg resX resY fps"),
+            // The editor hands its edges to the vision software (gigeCamera.ts).
+            ("in:BOOL", "triggerTag"),
+        ],
         definition: r#"{}"#,
     },
     Controller {
@@ -403,8 +408,8 @@ impl Compiler<'_> {
             if !tools && TOOL.split(' ').any(|t| t == name) {
                 continue;
             }
-            // A project can hold a copy of the spawner from before these settings.
-            if ADDED_FEED.contains(&name) && !self.params.contains_key(name) {
+            // A project can hold a copy from before these settings.
+            if ADDED.contains(&name) && !self.params.contains_key(name) {
                 continue;
             }
             let ty = match &columns {
@@ -493,6 +498,8 @@ mod tests {
         let compiled = script(camera);
         assert_eq!(compiled["controller"]["kind"], "camera");
         assert_eq!(compiled["controller"]["reactive"], true);
+        let triggered = script(&format!("{camera} input triggerTag: bool = \"\";"));
+        assert_eq!(triggered["controller"]["kind"], "camera", "{triggered}");
         assert_eq!(
             script(&camera.replace("tiltDeg", "rotation"))["code"],
             code::TYPE_MISMATCH

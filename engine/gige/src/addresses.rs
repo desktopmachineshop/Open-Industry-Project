@@ -34,21 +34,21 @@ impl Drop for Lent {
     }
 }
 
-/// `count` addresses for cameras on `adapter`: its own, the others that it has already, and then unused ones of its
-/// network, which come second and have to be lent. Those begin at `first`, or near the end of the network.
-pub fn choose(adapter: &Adapter, all: &[Adapter], first: Option<Ipv4Addr>, count: usize) -> Result<(Vec<Ipv4Addr>, Vec<Ipv4Addr>), String> {
+/// The addresses for cameras that `adapter` has already: its own, and the others on the same network. At most `count`.
+pub fn own(adapter: &Adapter, all: &[Adapter], count: usize) -> Vec<Ipv4Addr> {
     let mut have = vec![adapter.ip];
     // Every address of the loopback network is there without being added, except on macOS.
     if adapter.ip.is_loopback() && !cfg!(target_os = "macos") {
-        have.extend((u32::from(adapter.ip) + 1..).map(Ipv4Addr::from).take(count - 1));
+        have.extend((u32::from(adapter.ip) + 1..).map(Ipv4Addr::from).take(count.saturating_sub(1)));
     }
-    let device = |a: &Adapter| a.name.split(':').next().unwrap_or_default().to_string();
-    have.extend(all.iter().filter(|a| a.ip != adapter.ip && device(a) == device(adapter) && adapter.reaches(a.ip)).map(|a| a.ip));
+    have.extend(all.iter().filter(|a| a.ip != adapter.ip && a.device() == adapter.device() && adapter.reaches(a.ip)).map(|a| a.ip));
     have.truncate(count);
-    let need = count - have.len();
-    if need == 0 {
-        return Ok((have, Vec::new()));
-    }
+    have
+}
+
+/// `need` addresses of the network of `adapter` that nobody uses, which have to be lent. They begin at `first`, or
+/// near the end of the network. This takes seconds.
+pub fn unused(adapter: &Adapter, all: &[Adapter], first: Option<Ipv4Addr>, need: usize) -> Result<Vec<Ipv4Addr>, String> {
     let (net, last) = (u32::from(adapter.ip) & u32::from(adapter.mask), u32::from(adapter.ip) | !u32::from(adapter.mask));
     let mut candidates: Box<dyn Iterator<Item = u32>> = match first.map(u32::from) {
         Some(first) if first > net && first < last => Box::new(first..last),
@@ -64,13 +64,13 @@ pub fn choose(adapter: &Adapter, all: &[Adapter], first: Option<Ipv4Addr>, count
         lend.extend(batch.iter().zip(used).filter(|(_, used)| !used).map(|(ip, _)| *ip));
         if lend.len() >= need {
             lend.truncate(need);
-            return Ok((have, lend));
+            return Ok(lend);
         }
         if batch.len() < BATCH {
             break;
         }
     }
-    Err(format!("The network of {} has too few unused addresses for {count} cameras", adapter.ip))
+    Err(format!("The network of {} does not have {need} more addresses that nobody uses", adapter.ip))
 }
 
 /// Which of `ips` another device answers for. One that is switched off does not show.
@@ -168,7 +168,7 @@ while [ -e "$marker" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.3; done
 impl Helper {
     fn start(adapter: &Adapter, ips: &[Ipv4Addr], marker: &std::path::Path) -> Result<Self, String> {
         use std::process::{Command, Stdio};
-        let device = adapter.name.split(':').next().unwrap_or_default().to_string();
+        let device = adapter.device().to_string();
         let mut words = vec!["/bin/sh".to_string(), "-c".into(), SCRIPT.into(), "oip-cameras".into()];
         words.extend([marker.to_string_lossy().into_owned(), std::process::id().to_string(), device]);
         words.extend(ips.iter().map(Ipv4Addr::to_string));
@@ -348,17 +348,16 @@ mod tests {
     fn addresses_that_are_there_come_first() {
         let all = [adapter([10, 0, 0, 5]), adapter([10, 0, 0, 6]), adapter([10, 9, 0, 6]), Adapter { name: "other0".into(), ..adapter([10, 0, 0, 7]) }];
         let ips = |list: &[[u8; 4]]| list.iter().map(|ip| Ipv4Addr::from(*ip)).collect::<Vec<_>>();
-        assert_eq!(choose(&all[0], &all, None, 1).unwrap(), (ips(&[[10, 0, 0, 5]]), Vec::new()));
-        assert_eq!(choose(&all[0], &all, None, 2).unwrap(), (ips(&[[10, 0, 0, 5], [10, 0, 0, 6]]), Vec::new()));
-        assert!(choose(&all[0], &all, Some([10, 1, 0, 1].into()), 3).unwrap_err().contains("must be on the network"));
+        assert_eq!(own(&all[0], &all, 1), ips(&[[10, 0, 0, 5]]));
+        assert_eq!(own(&all[0], &all, 9), ips(&[[10, 0, 0, 5], [10, 0, 0, 6]]));
+        assert!(unused(&all[0], &all, Some([10, 1, 0, 1].into()), 3).unwrap_err().contains("must be on the network"));
     }
 
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn loopback_has_addresses_enough() {
         let lo = Adapter { mask: [255, 0, 0, 0].into(), ..adapter([127, 0, 0, 1]) };
-        let (have, lend) = choose(&lo, &[], None, 3).unwrap();
-        assert_eq!((have.last().unwrap().octets(), have.len(), lend.len()), ([127, 0, 0, 3], 3, 0));
+        assert_eq!(own(&lo, &[], 3), [[127, 0, 0, 1], [127, 0, 0, 2], [127, 0, 0, 3]].map(Ipv4Addr::from));
     }
 
     /// Changes the network of the computer, so it runs only when asked to, as an administrator:

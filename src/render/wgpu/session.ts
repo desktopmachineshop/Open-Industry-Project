@@ -91,7 +91,7 @@ export class Session {
   readonly warehouse: Warehouse
   readonly atlas: Atlas
   readonly queries: Queries
-  readonly feeds: Pick<Feeds, 'sync' | 'list' | 'capture'>
+  readonly feeds: Pick<Feeds, 'sync' | 'list' | 'capture' | 'send'>
   readonly navigation: Navigation
   readonly tools: Annotations
   readonly walk: Walk
@@ -172,6 +172,11 @@ export class Session {
       if (this.closed || this.released || !('capture_depth' in this.viewer)) throw Error('Camera unavailable')
       this.flush()
       return this.viewer.capture_depth(matrix, w, h, far, noise, seed)
+    }, async (matrix, w, h, to, depth) => {
+      if (this.released) await this.reveal()
+      if (this.closed || this.released || !('send_picture' in this.viewer)) throw Error('Camera unavailable')
+      this.flush()
+      return this.viewer.send_picture(matrix, w, h, to, depth)
     })
     this.navigation = new Navigation(canvas, this.queries, wake, v => this.tools.flySpeed(v))
     this.tools = new Annotations(container, this.navigation, this.factory, table, callbacks.presenting)

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { PictureTicket } from '../api'
 import type { Factory } from './factory'
 import { Feeds } from './feeds'
 
@@ -32,21 +33,28 @@ describe('Feeds', () => {
   it('routes colour cameras to read and depth cameras to readDepth with resolved specs', async () => {
     const read = vi.fn(async (_vp: Float32Array, w: number, h: number) => new Uint8Array(w * h * 4))
     const readDepth = vi.fn(async (_vp: Float32Array, _w: number, _h: number, _far: number, _noise: number, _seed: number) => new Uint16Array([800, 1200]))
+    const forward = vi.fn(async (_vp: Float32Array, _w: number, _h: number, _to: PictureTicket, _depth?: { far: number; noise: number; seed: number }) => undefined)
 
     const params: Record<string, unknown> = { depth: false }
-    const feeds = new Feeds(fakeFactory(params), read, readDepth)
+    const feeds = new Feeds(fakeFactory(params), read, readDepth, forward)
     feeds.sync(['cam1'])
 
     expect(feeds.list()).toEqual([{
       id: 'cam1/eye', partId: 'cam1', link: 'eye',
       fovDeg: 60, width: 640, height: 480, fps: 15, near: 0.05, far: 25, depth: false, noise: 0.001,
-      sensor: { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8', trigger: false },
+      sensor: { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8', trigger: false, line: '' },
     }])
 
     const colorFrame = await feeds.capture('cam1/eye')
     expect(colorFrame && 'rgba' in colorFrame).toBe(true)
     expect(read).toHaveBeenCalledTimes(1)
     expect(readDepth).not.toHaveBeenCalled()
+
+    // Pictures for the shell are not shared, since each has its own place in a stream.
+    expect(await Promise.all([1, 2].map((n) => feeds.send('cam1/eye', { page: 'p', n })))).toEqual([true, true])
+    expect(await feeds.send('cam2/eye', { page: 'p', n: 3 })).toBe(false)
+    expect(forward.mock.calls.map((c) => c.slice(1))).toEqual([[640, 480, { page: 'p', n: 1 }, undefined], [640, 480, { page: 'p', n: 2 }, undefined]])
+    expect(forward.mock.calls[0]![0]).toEqual(read.mock.calls[0]![0])
 
     params.depth = true
     params.noise = 0.002
@@ -60,5 +68,7 @@ describe('Feeds', () => {
     expect(vp).toHaveLength(16)
     expect([w, h, far, noise]).toEqual([640, 480, 25, 0.002])
     expect(Number.isInteger(seed) && seed >= 0).toBe(true)
+    await feeds.send('cam1/eye', { page: 'p', n: 4 })
+    expect(forward.mock.lastCall![4]).toMatchObject({ far: 25, noise: 0.002 })
   })
 })

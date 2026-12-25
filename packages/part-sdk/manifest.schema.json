@@ -1667,6 +1667,10 @@
         "pixelFormatParam": {
           "description": "Enum param that overrides `pixelFormat`. Its values are the names of the formats.",
           "type": "string"
+        },
+        "triggerTagParam": {
+          "description": "The BOOL input whose rising edge is the camera's trigger while a tag is bound to it, and not a software trigger.",
+          "type": "string"
         }
       },
       "additionalProperties": false,

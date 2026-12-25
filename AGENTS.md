@@ -189,10 +189,11 @@ eslint enforces both.
   separate permissions. [docs/live-link.md](docs/live-link.md) defines the interface. Keep client-specific code
   and formats outside this repository. See `apps/native/services.test.mjs` and
   `cargo test --manifest-path apps/native/Cargo.toml -p oip-native`.
-- **Network cameras** ([engine/gige](engine/gige), [native service](apps/native/src/services/clients/gige.rs) and
+- **Network cameras** ([engine/gige](engine/gige), [native service](apps/native/src/services/cameras.rs) and
   [editor side](src/editor/links/gigeCamera.ts)) show scene cameras to vision software as GigE Vision devices
   ([docs/native-services.md](docs/native-services.md#network-cameras)). The live link applies the camera's exposure in
-  `applySensor` (partCamera.ts) and the device in `image.rs`: change both together. Work from public information, never
+  `applySensor` (partCamera.ts) and the device in `image.rs`: change both together. The switch is what the person wants:
+  only the person turns it off, never an error, a reload or an edit. Work from public information, never
   from a licensed copy of the standard.
 - **A project's tutorials are data only** ([docs/project-tutorials.md](docs/project-tutorials.md)): a step names a
   place and a condition from the fixed lists in [projectTutorial.ts](src/core/project/projectTutorial.ts). Never give

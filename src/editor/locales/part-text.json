@@ -1,6 +1,6 @@
 [
   "# Count",
-  "A GigE Vision client receives a picture only after it sends a software trigger, until it turns the trigger mode off.",
+  "A GigE Vision client receives a picture only after a trigger, until it turns the trigger mode off. The trigger is the tag below, or a command of the client when there is no tag.",
   "A grid of places worked from one taught waypoint by Move in pattern steps: the slots of a pallet, layer on layer, or the cells of a rack. Counts along X and Z and the layers up, the pitch between slots, the layer height, and a turn about the vertical when the grid stands at an angle to the robot. X and Z are the robot's own axes. Slot 0 is the taught point; slots count along X first, then along Z, then up a layer. A negative pitch lays the grid the other way.",
   "A location label on the front and back load beam of every bay at every level: a bar code, the bay number and the level, the way a warehouse system names each slot.",
   "A maintained button starts latched in, so a run begins with it pressed. A momentary button springs back on its own, so it ignores this.",
@@ -178,6 +178,7 @@
   "Duty rating, which sets how thick the rollers are and how closely they are pitched: light 24 mm at 75 mm centres, medium 30 at 100, heavy 40 at 130. Heavier rollers sit further apart, so small product needs the lighter class to stay supported.",
   "EOAT",
   "Each rising edge dispenses ONE pallet; holding it true does not dispense more. While a program drives this tag it owns the machine: Use and Auto dispense stand aside.",
+  "Each rising edge of this tag is a trigger, as from a PLC output wired to the camera. Vision software calls it Line1 and can choose the software trigger instead. Leave it empty for the software trigger.",
   "Each rising edge starts ONE wrap cycle on the load in the station; holding it true does not wrap again. While a program drives this tag it owns the machine: Use and Auto wrap stand aside.",
   "Emergency stop (mushroom head)",
   "Enable tag",
@@ -807,6 +808,7 @@
   "Travel per pulse",
   "Tread plate",
   "Tread width across local Z.",
+  "Trigger",
   "True from a dispense request until the stack is lifted clear of the pallet it set down. Hold the conveyor under the magazine until it falls.",
   "True from a start until the arm has parked beside the column. Hold the conveyor while it is true: the arm is turning around the load.",
   "True from the Execute the robot takes until its job or move is over.",

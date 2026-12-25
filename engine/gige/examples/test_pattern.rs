@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let settings = Settings {
         width: WIDTH, height: HEIGHT, depth: false, format: PixelFormat::Mono8, fps: 30.0, exposure_us: 10_000.0,
-        gain_db: 0.0, black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false,
+        gain_db: 0.0, black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false, line: false,
     };
     let feeds: Vec<_> = (0..cameras.max(1)).map(|key| Feed { key, name: format!("Pattern {key}"), settings: settings.clone() }).collect();
     let setup = |ip: Ipv4Addr, feeds: Vec<Feed>| {
@@ -59,11 +59,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Setup { adapter, identity, feeds }
     };
     let separate = std::env::args().nth(3).is_some_and(|s| s == "separate");
-    let (mut ips, extra) = if separate { addresses::choose(adapter, &adapters, None, feeds.len())? } else { (vec![ip], Vec::new()) };
+    let mut ips = addresses::own(adapter, &adapters, if separate { feeds.len() } else { 1 });
+    let lack = if separate { feeds.len() - ips.len() } else { 0 };
+    let extra = if lack > 0 { addresses::unused(adapter, &adapters, None, lack)? } else { Vec::new() };
     let _lent = if extra.is_empty() { None } else { Some(addresses::lend(adapter, &extra)?) };
     ips.extend(extra);
     let setups = if separate { ips.iter().zip(feeds).map(|(ip, feed)| setup(*ip, vec![feed])).collect() } else { vec![setup(ip, feeds)] };
-    let server = Server::start(setups, PORT, Pattern(AtomicU32::new(0)))?;
+    let mut server = Server::new(PORT, Pattern(AtomicU32::new(0)));
+    server.set(setups)?;
     println!("{cameras} camera(s) on {} ({ips:?})", adapter.name);
     loop {
         thread::sleep(Duration::from_secs(2));

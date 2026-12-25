@@ -282,6 +282,12 @@ export type CameraFrame =
   | { camera: CameraFeedInfo; rgba: Uint8Array<ArrayBuffer> }
   | { camera: CameraFeedInfo; mm: Uint16Array<ArrayBuffer> }
 
+/** Names a picture that a network camera waits for in the desktop shell (bridge.js). */
+export interface PictureTicket {
+  page: string
+  n: number
+}
+
 /** a live sim box hit by a pointer ray: its stable body id, owning part (if any), and live pose/size */
 export interface BoxPick {
   /** stable per-body sim id (BoxFrame.ids) */
@@ -710,6 +716,12 @@ export interface IRenderView {
 
   getStats(): RenderStats
   /** the parts' camera links: list them, and take a picture from one (cameraFeeds.ts, docs/live-link.md "Cameras") */
-  readonly cameraFeeds: { list(): CameraFeedInfo[]; capture(id: string): Promise<CameraFrame | null> }
+  readonly cameraFeeds: {
+    list(): CameraFeedInfo[]
+    capture(id: string): Promise<CameraFrame | null>
+    /** Draw a picture for the desktop shell, which gets its pixels straight from the renderer. False when there is no
+     *  such camera. */
+    send(id: string, to: PictureTicket): Promise<boolean>
+  }
   dispose(): void
 }

@@ -197,7 +197,7 @@ pub fn describe(feeds: &[Feed]) -> String {
     x.float("ExposureTime", reg::EXPOSURE, Some(EXPOSURE_US), "us");
     x.choice("TriggerSelector", None, &[("FrameStart", 0)], false);
     x.choice("TriggerMode", Some(reg::TRIGGER), &[("Off", 0), ("On", 1)], false);
-    x.choice("TriggerSource", None, &[("Software", 0)], false);
+    x.choice("TriggerSource", Some(reg::TRIGGER_SOURCE), &[("Software", 0), ("Line1", 1)], false);
     x.command("TriggerSoftware", reg::TRIGGER_SOFTWARE, 1);
 
     x.category("AnalogControl");
@@ -284,7 +284,7 @@ mod tests {
     fn every_name_is_there_once() {
         let feed = |depth| Feed { key: 0, name: "Left & <right>".into(), settings: Settings {
             width: 640, height: 480, depth, format: PixelFormat::offered(depth)[0], fps: 15.0, exposure_us: 1e4, gain_db: 0.0,
-            black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false,
+            black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false, line: false,
         } };
         for feeds in [vec![feed(false)], vec![feed(true)], vec![feed(false), feed(true)], vec![feed(false); 512]] {
             let xml = describe(&feeds);

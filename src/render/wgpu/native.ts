@@ -1,5 +1,6 @@
 import { type NativeBeams, type NativeLinks, nativeLiveOf, nativePublicationOf } from '../../core/cargoChanges'
 import type { BoxFrame } from '../../core/frame'
+import type { PictureTicket } from '../api'
 import type { MachineLink } from '../scene/bodyPoses'
 import type { SheetTile } from '../scene/assets'
 import type { Rect } from '../scene/projection'
@@ -395,8 +396,8 @@ export class NativeViewer implements ScenePort {
     this.host.bytesSaved = (this.host.bytesSaved ?? 0) + reference.saved
   }
 
-  private post(id: number, body: Submission['bytes']) {
-    return fetch(this.path(id), { method: 'POST', mode: 'same-origin', redirect: 'error', body: upload(body) })
+  private post(id: number, body: Submission['bytes'], headers?: Record<string, string>) {
+    return fetch(this.path(id), { method: 'POST', mode: 'same-origin', redirect: 'error', body: upload(body), headers })
   }
 
   private async send(body: Submission['bytes'], reference?: Reference): Promise<Float64Array> {
@@ -826,38 +827,50 @@ export class NativeViewer implements ScenePort {
   capture(camera: Float32Array, width: number, height: number): Promise<Uint8Array<ArrayBuffer>> {
     return this.preview(camera, width, height, noPages)
   }
-  capture_depth(camera: Float32Array, width: number, height: number, far: number, noise: number, seed: number): Promise<Uint16Array<ArrayBuffer>> {
-    if (this.error) return Promise.reject(this.error)
-    this.lastPick = undefined
-    this.dirty ||= this.batch.bytes > 0 || this.driving
-    this.driving = false
-    this.batch.add(50, width, height, f32(far), f32(noise), seed >>> 0, camera)
-    const packet = this.batch.take(true)
-    return this.postOffscreen(packet, width * height * 2).then(bytes => new Uint16Array(bytes.buffer, bytes.byteOffset, width * height))
+  async capture_depth(camera: Float32Array, width: number, height: number, far: number, noise: number, seed: number): Promise<Uint16Array<ArrayBuffer>> {
+    const bytes = await this.postOffscreen(this.depthPacket(camera, width, height, far, noise, seed), width * height * 2)
+    return new Uint16Array(bytes.buffer, bytes.byteOffset, width * height)
   }
-  preview(camera: Float32Array, width: number, height: number, rows: Uint32Array): Promise<Uint8Array<ArrayBuffer>> {
-    if (this.error) return Promise.reject(this.error)
-    this.lastPick = undefined
-    this.dirty ||= this.batch.bytes > 0 || this.driving
-    this.driving = false
+  async preview(camera: Float32Array, width: number, height: number, rows: Uint32Array): Promise<Uint8Array<ArrayBuffer>> {
+    return this.postOffscreen(this.colorPacket(camera, width, height, rows), width * height * 4)
+  }
+  /** Draw a picture that the shell takes from the renderer. The reply is empty and comes before the pixels are read. */
+  async send_picture(camera: Float32Array, width: number, height: number, to: PictureTicket, depth?: { far: number; noise: number; seed: number }): Promise<void> {
+    const packet = depth
+      ? this.depthPacket(camera, width, height, depth.far, depth.noise, depth.seed)
+      : this.colorPacket(camera, width, height, noPages)
+    await this.postOffscreen(packet, 0, { 'X-OIP-Picture': JSON.stringify({ ...to, width, height, depth: !!depth }) })
+  }
+  private colorPacket(camera: Float32Array, width: number, height: number, rows: Uint32Array): Submission {
+    this.beginOffscreen()
     this.batch.add(47, width, height, camera, rows)
-    const packet = this.batch.take(true)
-    return this.postOffscreen(packet, width * height * 4)
+    return this.batch.take(true)
   }
-  private async postOffscreen(packet: Submission, expectedBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  private depthPacket(camera: Float32Array, width: number, height: number, far: number, noise: number, seed: number): Submission {
+    this.beginOffscreen()
+    this.batch.add(50, width, height, f32(far), f32(noise), seed >>> 0, camera)
+    return this.batch.take(true)
+  }
+  private beginOffscreen() {
+    if (this.error) throw this.error
+    this.lastPick = undefined
+    this.dirty ||= this.batch.bytes > 0 || this.driving
+    this.driving = false
+  }
+  private async postOffscreen(packet: Submission, expectedBytes: number, headers?: Record<string, string>): Promise<Uint8Array<ArrayBuffer>> {
     const id = ++sequence
-    const response = await this.post(id, packet.bytes)
+    const response = await this.post(id, packet.bytes, headers)
     if (!response.ok) {
       const message = await response.text()
       if (message.startsWith('GPU device lost (')) this.lost = true
       if (packet.reference && response.status === 409 && message === 'Stale native publication') {
-        return this.postOffscreen({ bytes: retry(packet) }, expectedBytes)
+        return this.postOffscreen({ bytes: retry(packet) }, expectedBytes, headers)
       }
       throw Error(message || 'Native offscreen render failed (' + response.status + ')')
     }
     if (packet.reference) this.forwarded(packet.reference)
     const bytes = new Uint8Array(await response.arrayBuffer())
-    if (bytes.byteLength !== expectedBytes) throw Error('Invalid native offscreen image size')
+    if (!headers && bytes.byteLength !== expectedBytes) throw Error('Invalid native offscreen image size')
     return bytes
   }
   draw_calls() { return this.metrics[0] ?? 0 }

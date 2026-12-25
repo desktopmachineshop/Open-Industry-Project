@@ -5,7 +5,7 @@ import { validatePartPackage } from './partValidate'
 // A rig link's camera (partPackage.ts RigLink.camera): what loads, and the picture it takes at a part's params.
 
 const cam = { fovDeg: 60, width: 640, height: 480, fps: 15 }
-const sensor = { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8', trigger: false } as const
+const sensor = { exposureUs: 10_000, gainDb: 0, blackLevel: 0, gamma: 1, reverseX: false, reverseY: false, pixelFormat: 'Mono8', trigger: false, line: '' } as const
 const rig = (camera: unknown, params: object = {}): object => ({
   id: 'acme.camera',
   name: 'Camera',
@@ -58,6 +58,7 @@ describe('a camera link', () => {
     const c = { ...cam, exposureParam: 'exp', pixelFormatParam: 'fmt', triggerParam: 'trig', pixelFormat: 'BGR8' as const }
     expect(resolveCamera(c, { exp: 5e6, fmt: 'Mono12', trig: true }).sensor).toEqual({ ...sensor, exposureUs: 1_000_000, pixelFormat: 'Mono12', trigger: true })
     expect(resolveCamera(c, { fmt: 'other' }).sensor.pixelFormat).toBe('BGR8')
+    expect([{ in: ' Snap ' }, { in: '' }, {}].map((p) => resolveCamera({ ...cam, triggerTagParam: 'in' }, p).sensor.line)).toEqual(['Snap', '', ''])
   })
 
   it('scales light by exposure and gain, and leaves the picture alone at the neutral settings', () => {

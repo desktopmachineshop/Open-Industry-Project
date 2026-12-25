@@ -1,9 +1,10 @@
-//! The devices of this process. Each has an address of its own, a thread that answers commands, and a thread for each
-//! of its cameras that sends the pictures. The port is the same for all devices, as the protocol has it.
+//! The devices of this process. Each has an address of its own and a thread that answers commands. A stream has threads
+//! only while it sends. The port is the same for all devices, as the protocol has it.
 use crate::{
-    Feed, FeedStatus, Identity, Rate, Source, Status,
-    device::{Device, Effect},
+    Feed, FeedStatus, Identity, Rate, Source, Status, batch,
+    device::{Device, Effect, Job},
     gvsp::{self, Block},
+    image::Curve,
     nic::Adapter,
 };
 use std::{
@@ -12,7 +13,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     sync::{
         Arc, Condvar, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -23,16 +24,24 @@ const KEPT: usize = 4;
 /// The packets that one request can have again.
 const MAX_RESEND: u32 = 4096;
 const LOOK: Duration = Duration::from_millis(100);
+/// The pictures of a stream that are on their way at a time. One is drawn while the one before it is converted and the
+/// one before that is sent, so the slowest of the three sets the rate and not their sum.
+const AT_ONCE: usize = 3;
+/// A wait on a condition can end this much late, so the end of a wait for a picture is a sleep, which is exact.
+const COARSE: Duration = Duration::from_millis(16);
 
 struct Shared {
     device: Mutex<Device>,
-    /// told after each command, which may have started, stopped or triggered the stream
+    /// told after each command, which may have started, stopped or triggered a stream
     changed: Condvar,
     stream: UdpSocket,
+    /// the streams that have threads, by their channel
+    lanes: Mutex<HashMap<usize, Arc<Lane>>>,
     /// the last pictures of each stream channel
     kept: Mutex<HashMap<usize, VecDeque<Arc<Block>>>>,
     /// what each camera has done, by its key
     done: Mutex<HashMap<u32, FeedStatus>>,
+    source: Arc<dyn Source>,
     stopping: AtomicBool,
 }
 
@@ -44,114 +53,194 @@ pub struct Setup {
 }
 
 struct Running {
+    adapter: Adapter,
+    serial: String,
+    control: Arc<UdpSocket>,
     shared: Arc<Shared>,
-    ip: Ipv4Addr,
-    keys: Vec<u32>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.shared.stopping.store(true, Ordering::Release);
+        self.shared.changed.notify_all();
+        // The streams end by themselves. One that waits for a picture would hold this up.
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Stop devices. Each takes a moment to notice, so all are told first.
+fn end(devices: Vec<Running>) {
+    devices.iter().for_each(|d| d.shared.stopping.store(true, Ordering::Release));
+}
+
+/// What hears the searches for cameras, which are broadcasts. A socket on one address does not hear those on every
+/// system.
+struct Search {
+    devices: Arc<Mutex<Vec<Searched>>>,
+    stopping: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+struct Searched {
+    adapter: Adapter,
+    control: Arc<UdpSocket>,
+    shared: Arc<Shared>,
+}
+
+impl Search {
+    fn start(port: u16) -> io::Result<Self> {
+        // Alone first: once the port is known to be free, sharing it hides no other program.
+        drop(UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?);
+        let socket = bind_shared(Ipv4Addr::UNSPECIFIED, port)?;
+        socket.set_read_timeout(Some(LOOK))?;
+        let (devices, stopping) = (Arc::<Mutex<Vec<Searched>>>::default(), Arc::new(AtomicBool::new(false)));
+        let thread = {
+            let (devices, stopping) = (devices.clone(), stopping.clone());
+            thread::Builder::new().name("Camera search".into()).spawn(move || {
+                let mut buffer = [0; 2048];
+                while !stopping.load(Ordering::Acquire) {
+                    if let Some((len, peer)) = receive(&socket, &mut buffer) {
+                        answer_search(&devices.lock().unwrap(), &buffer[..len], peer);
+                    }
+                }
+            })?
+        };
+        Ok(Self { devices, stopping, thread: Some(thread) })
+    }
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// Running devices. They go off the network when this is dropped.
 pub struct Server {
-    devices: Vec<Running>,
+    source: Arc<dyn Source>,
     port: u16,
-    threads: Vec<JoinHandle<()>>,
+    devices: Vec<Running>,
+    search: Option<Search>,
 }
 
-/// What hears the searches for cameras when there are several devices.
-struct Found {
-    adapter: Adapter,
-    control: UdpSocket,
-    shared: Arc<Shared>,
+impl Drop for Server {
+    fn drop(&mut self) {
+        end(std::mem::take(&mut self.devices));
+    }
 }
 
 impl Server {
-    /// Put `setups` on the network. `port` is [`crate::PORT`], and any other only in a test.
-    pub fn start(setups: Vec<Setup>, port: u16, source: impl Source) -> io::Result<Self> {
-        let loopback = setups.iter().any(|s| s.adapter.ip.is_loopback());
-        // A search is a broadcast, which a socket on one address does not hear on every system. `answers` drops
-        // what comes from other networks.
-        let any = if loopback { None } else { Some(UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?) };
-        // One device can use that socket for everything. Several need one each, so that a command finds its device.
-        let (single, search) = if setups.len() == 1 {
-            (any, None)
-        } else {
-            // The port is known to be free now, so sharing it hides no other program.
-            let shared = any.is_some();
-            drop(any);
-            (None, if shared { Some(bind_shared(Ipv4Addr::UNSPECIFIED, port)?) } else { None })
+    /// Nothing is on the network until [`Self::set`]. `port` is [`crate::PORT`], and any other only in a test.
+    pub fn new(port: u16, source: impl Source) -> Self {
+        Self { source: Arc::new(source), port, devices: Vec::new(), search: None }
+    }
+
+    /// Have exactly these devices on the network. One that is there already goes on and takes its cameras as they are
+    /// now, for which a client in control has to let go first. The answer is the first device that did not start, and
+    /// the others run all the same.
+    pub fn set(&mut self, setups: Vec<Setup>) -> io::Result<()> {
+        let is = |d: &Running, s: &Setup| d.adapter == s.adapter && d.serial == s.identity.serial;
+        let (stay, go) = std::mem::take(&mut self.devices).into_iter().partition(|d| setups.iter().any(|s| is(d, s)));
+        self.devices = stay;
+        self.list();
+        end(go);
+        let mut result = Ok(());
+        for setup in setups {
+            if let Some(running) = self.devices.iter().find(|d| is(d, &setup)) {
+                running.shared.device.lock().unwrap().apply(setup.identity.name, setup.feeds);
+                running.shared.changed.notify_all();
+                continue;
+            }
+            match self.open(setup) {
+                Ok(device) => self.devices.push(device),
+                Err(e) => result = result.and(Err(e)),
+            }
+        }
+        self.list();
+        result
+    }
+
+    /// Tell the search which devices there are.
+    fn list(&mut self) {
+        if self.devices.is_empty() {
+            self.search = None;
+        }
+        if let Some(search) = &self.search {
+            *search.devices.lock().unwrap() = self.devices.iter()
+                .map(|d| Searched { adapter: d.adapter.clone(), control: d.control.clone(), shared: d.shared.clone() })
+                .collect();
+        }
+    }
+
+    fn open(&mut self, Setup { adapter, identity, feeds }: Setup) -> io::Result<Running> {
+        // Nobody searches over loopback.
+        if !adapter.ip.is_loopback() && self.search.is_none() {
+            self.search = Some(Search::start(self.port)?);
+        }
+        let control = if self.search.is_some() { bind_shared(adapter.ip, self.port)? } else { UdpSocket::bind((adapter.ip, self.port))? };
+        control.set_read_timeout(Some(LOOK))?;
+        control.set_broadcast(true)?;
+        let stream = UdpSocket::bind((adapter.ip, 0))?;
+        // A client that does not read must not hold this up.
+        stream.set_write_timeout(Some(Duration::from_secs(1)))?;
+        self.port = control.local_addr()?.port();
+        let serial = identity.serial.clone();
+        let mut device = Device::new(identity, feeds);
+        device.source_port = stream.local_addr()?.port();
+        let shared = Arc::new(Shared {
+            device: Mutex::new(device),
+            changed: Condvar::new(),
+            stream,
+            lanes: Mutex::default(),
+            kept: Mutex::default(),
+            done: Mutex::default(),
+            source: self.source.clone(),
+            stopping: AtomicBool::new(false),
+        });
+        let control = Arc::new(control);
+        let thread = {
+            let (shared, control, adapter) = (shared.clone(), control.clone(), adapter.clone());
+            thread::Builder::new().name("Camera control".into()).spawn(move || shared.answer(&control, &adapter))?
         };
-        let source: Arc<dyn Source> = Arc::new(source);
-        let mut server = Self { devices: Vec::new(), port, threads: Vec::new() };
-        let mut found = Vec::new();
-        let mut single = single;
-        for Setup { adapter, identity, feeds } in setups {
-            let control = match single.take() {
-                Some(control) => control,
-                None if search.is_some() => bind_shared(adapter.ip, port)?,
-                None => UdpSocket::bind((adapter.ip, port))?,
-            };
-            control.set_read_timeout(Some(LOOK))?;
-            control.set_broadcast(true)?;
-            server.port = control.local_addr()?.port();
-            let stream = UdpSocket::bind((adapter.ip, 0))?;
-            // A client that does not read must not hold this up.
-            stream.set_write_timeout(Some(Duration::from_secs(1)))?;
-            let keys: Vec<_> = feeds.iter().map(|f| f.key).collect();
-            let mut device = Device::new(identity, feeds);
-            device.source_port = stream.local_addr()?.port();
-            let shared = Arc::new(Shared {
-                device: Mutex::new(device),
-                changed: Condvar::new(),
-                stream,
-                kept: Mutex::default(),
-                done: Mutex::default(),
-                stopping: AtomicBool::new(false),
-            });
-            for channel in 0..keys.len() {
-                let (shared, source) = (shared.clone(), source.clone());
-                server.threads.push(thread::Builder::new().name("Camera stream".into()).spawn(move || shared.send(channel, &*source))?);
-            }
-            server.devices.push(Running { shared: shared.clone(), ip: adapter.ip, keys });
-            if search.is_some() {
-                found.push(Found { adapter: adapter.clone(), control: control.try_clone()?, shared: shared.clone() });
-            }
-            server.threads.push(thread::Builder::new().name("Camera control".into()).spawn(move || shared.answer(&control, &adapter))?);
-        }
-        if let Some(search) = search {
-            search.set_read_timeout(Some(LOOK))?;
-            server.threads.push(thread::Builder::new().name("Camera search".into()).spawn(move || answer_searches(&search, &found))?);
-        }
-        Ok(server)
+        Ok(Running { adapter, serial, control, shared, thread: Some(thread) })
     }
 
     pub fn port(&self) -> u16 {
         self.port
     }
 
-    /// The scene has other settings for these cameras now. A client in control sees them after it lets go. The
-    /// cameras of a device stay the same.
-    pub fn apply(&self, feeds: &[Feed]) {
-        for Running { shared, keys, .. } in &self.devices {
-            let mine: Vec<_> = keys.iter().filter_map(|key| feeds.iter().find(|f| f.key == *key).cloned()).collect();
-            if mine.len() == keys.len() {
-                shared.device.lock().unwrap().apply(mine);
-            }
+    /// A pulse on the input line of camera `key`, for a client that chose it as the trigger.
+    pub fn pulse(&self, key: u32) {
+        for Running { shared, .. } in &self.devices {
+            shared.device.lock().unwrap().pulse(key);
+            shared.changed.notify_all();
         }
     }
 
     /// The address of each device and what it does.
     pub fn status(&self) -> Vec<(Ipv4Addr, Status)> {
-        self.devices.iter().map(|d| (d.ip, d.shared.status())).collect()
+        self.devices.iter().map(|d| (d.adapter.ip, d.shared.status())).collect()
     }
 }
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        for device in &self.devices {
-            device.shared.stopping.store(true, Ordering::Release);
-            device.shared.changed.notify_all();
-        }
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
+/// The next packet, or none for now.
+fn receive(socket: &UdpSocket, buffer: &mut [u8]) -> Option<(usize, SocketAddr)> {
+    use io::ErrorKind::{ConnectionReset, Interrupted, TimedOut, WouldBlock};
+    match socket.recv_from(buffer) {
+        Ok(packet) => Some(packet),
+        Err(e) => {
+            // Windows says here when an earlier answer found nobody. Any other error than these comes at once and
+            // again, as from an adapter that is gone.
+            if !matches!(e.kind(), TimedOut | WouldBlock | Interrupted | ConnectionReset) {
+                thread::sleep(LOOK);
+            }
+            None
         }
     }
 }
@@ -186,18 +275,13 @@ fn bind_shared(ip: Ipv4Addr, port: u16) -> io::Result<UdpSocket> {
 const DISCOVERY: [u8; 2] = [0, 2];
 
 /// Have every device answer a search from its own address. Other commands are for one address, whose socket hears them.
-fn answer_searches(search: &UdpSocket, found: &[Found]) {
-    let mut buffer = [0; 2048];
-    while !found.iter().all(|f| f.shared.stopping()) {
-        let Ok((len, peer)) = search.recv_from(&mut buffer) else { continue };
-        let packet = &buffer[..len];
-        if packet.get(2..4) != Some(&DISCOVERY) {
-            continue;
-        }
-        for Found { control, shared, .. } in found.iter().filter(|f| answers(&f.adapter, peer, packet)) {
-            if let Some(answer) = shared.device.lock().unwrap().handle(packet, peer, &mut Vec::new()) {
-                let _ = control.send_to(&answer, peer);
-            }
+fn answer_search(devices: &[Searched], packet: &[u8], peer: SocketAddr) {
+    if packet.get(2..4) != Some(&DISCOVERY) {
+        return;
+    }
+    for Searched { control, shared, .. } in devices.iter().filter(|d| answers(&d.adapter, peer, packet)) {
+        if let Some(answer) = shared.device.lock().unwrap().handle(packet, peer, &mut Vec::new()) {
+            let _ = control.send_to(&answer, peer);
         }
     }
 }
@@ -237,136 +321,259 @@ impl Meter {
     }
 }
 
+/// A stream while it sends. Its threads take the pictures in turn, and each works on its own.
+struct Lane {
+    /// Held by the thread that waits for the next picture to be due.
+    start: Mutex<Start>,
+    /// Held by the thread that sends.
+    end: Mutex<End>,
+    /// told when a picture has been sent or given up
+    sent: Condvar,
+    /// Pictures that failed, for a client that asked for a number of them. Another may begin for each.
+    again: AtomicU32,
+    curve: Mutex<Option<Arc<Curve>>>,
+}
+
+struct Start {
+    run: u64,
+    due: Instant,
+    /// the pictures begun, of all runs
+    next: u64,
+    /// the pictures of this run that may still begin, for a client that asked for a number of them
+    left: Option<u32>,
+    over: bool,
+}
+
+struct End {
+    /// the picture whose turn it is
+    next: u64,
+    run: u64,
+    id: u16,
+    sent: u32,
+    meter: Meter,
+}
+
+/// A picture to be taken.
+struct Slot {
+    n: u64,
+    run: u64,
+    job: Job,
+    time: u64,
+    began: Instant,
+    /// none when a trigger says when
+    period: Option<Duration>,
+    /// the pictures that the client asked for
+    frames: Option<u32>,
+}
+
 impl Shared {
     fn status(&self) -> Status {
-        let (client, feeds) = {
+        let (mut status, feeds) = {
             let mut device = self.device.lock().unwrap();
             device.expire();
-            (device.client(), device.feeds().collect::<Vec<_>>())
+            let status = Status { client: device.client(), searched: device.searched(), waiting: device.waiting(), feeds: Vec::new() };
+            (status, device.feeds().collect::<Vec<_>>())
         };
         let done = self.done.lock().unwrap();
-        let feed = |(key, streaming)| {
+        status.feeds = feeds.into_iter().map(|(key, streaming)| {
             let done = done.get(&key).cloned().unwrap_or_default();
             FeedStatus { key, streaming, rate: done.rate.filter(|_| streaming), ..done }
-        };
-        Status { client, feeds: feeds.into_iter().map(feed).collect() }
+        }).collect();
+        status
     }
 
     fn stopping(&self) -> bool {
         self.stopping.load(Ordering::Acquire)
     }
 
-    fn answer(&self, control: &UdpSocket, adapter: &Adapter) {
+    fn answer(self: Arc<Self>, control: &UdpSocket, adapter: &Adapter) {
         let mut buffer = [0; 2048];
         while !self.stopping() {
-            // A timeout, or on Windows the news that an earlier answer found nobody.
-            let Ok((len, peer)) = control.recv_from(&mut buffer) else { continue };
+            let Some((len, peer)) = receive(control, &mut buffer) else {
+                self.device.lock().unwrap().expire();
+                continue;
+            };
             let packet = &buffer[..len];
             if !answers(adapter, peer, packet) {
                 continue;
             }
             let mut effects = Vec::new();
             let answer = self.device.lock().unwrap().handle(packet, peer, &mut effects);
-            self.changed.notify_all();
             if let Some(answer) = answer {
                 let _ = control.send_to(&answer, peer);
             }
+            self.start_streams();
+            self.changed.notify_all();
             for effect in effects {
                 let (Effect::Test { channel, .. } | Effect::Resend { channel, .. }) = effect;
-                let Some(to) = self.device.lock().unwrap().stream_to(channel) else { continue };
+                let Some((to, key)) = ({
+                    let device = self.device.lock().unwrap();
+                    device.stream_to(channel).zip(device.feeds().nth(channel).map(|(key, _)| key))
+                }) else { continue };
                 match effect {
                     Effect::Test { size, .. } => {
                         let _ = self.stream.send_to(&vec![0; size as usize - 28], to);
                     }
-                    Effect::Resend { block, first, last, .. } => self.resend(channel, block, first, last, to),
-                }
-            }
-        }
-    }
-
-    fn resend(&self, channel: usize, id: u16, first: u32, last: u32, to: SocketAddr) {
-        let block = self.kept.lock().unwrap().get(&channel).and_then(|kept| kept.iter().find(|b| b.id == id).cloned());
-        let mut packet = Vec::new();
-        for n in first..=last.min(first.saturating_add(MAX_RESEND)) {
-            match &block {
-                Some(block) if block.write(n, &mut packet) => {
-                    let _ = self.stream.send_to(&packet, to);
-                }
-                Some(_) => break,
-                None => {
-                    let _ = self.stream.send_to(&gvsp::unavailable(id, n), to);
-                    break;
-                }
-            }
-        }
-    }
-
-    fn fail(&self, key: u32, error: String) {
-        self.done.lock().unwrap().entry(key).or_default().error = error;
-    }
-
-    /// Wait until `at`, or less long when the stream stops. True while run `run` goes on.
-    fn wait_until(&self, channel: usize, at: Instant, run: u64) -> bool {
-        let mut device = self.device.lock().unwrap();
-        loop {
-            if self.stopping() || device.pace(channel).is_none_or(|p| p.run != run) {
-                return false;
-            }
-            let Some(left) = at.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) else { return true };
-            device = self.changed.wait_timeout(device, left.min(LOOK)).unwrap().0;
-        }
-    }
-
-    fn send(&self, channel: usize, source: &dyn Source) {
-        let (mut run, mut taken, mut id, mut due) = (0, 0u32, 0u16, Instant::now());
-        let mut meter = Meter::default();
-        while !self.stopping() {
-            // Wait for something to do.
-            let pace = {
-                let mut device = self.device.lock().unwrap();
-                device.expire();
-                let pace = device.pace(channel);
-                let ready = pace.is_some_and(|p| {
-                    if p.run != run {
-                        // Block numbers start again with each acquisition.
-                        (run, taken, id, due) = (p.run, 0, 0, Instant::now());
-                        self.kept.lock().unwrap().remove(&channel);
+                    Effect::Resend { block, first, last, .. } => {
+                        let n = self.resend(channel, block, first, last, to);
+                        self.done.lock().unwrap().entry(key).or_default().resent += n;
                     }
-                    !p.triggered || device.take_trigger(channel)
-                });
-                if !ready {
-                    drop(self.changed.wait_timeout(device, LOOK).unwrap());
-                    continue;
                 }
-                pace.expect("a stream that is ready")
+            }
+        }
+    }
+
+    fn resend(&self, channel: usize, id: u16, first: u32, last: u32, to: SocketAddr) -> u64 {
+        let block = self.kept.lock().unwrap().get(&channel).and_then(|kept| kept.iter().find(|b| b.id == id).cloned());
+        let Some(block) = block else {
+            let _ = self.stream.send_to(&gvsp::unavailable(id, first), to);
+            return 0;
+        };
+        let end = last.min(first.saturating_add(MAX_RESEND)).min(block.packets() - 1) + 1;
+        for n in (first..end).step_by(batch::MOST as usize) {
+            batch::send(&self.stream, to, &block, n..end.min(n + batch::MOST));
+        }
+        end.saturating_sub(first) as u64
+    }
+
+    /// Give threads to each stream that has begun and has none.
+    fn start_streams(self: &Arc<Self>) {
+        let device = self.device.lock().unwrap();
+        // The device stays locked, as it does where a stream ends, so that no start falls between the two.
+        let mut lanes = self.lanes.lock().unwrap();
+        for channel in device.streaming().filter(|c| !lanes.contains_key(c)).collect::<Vec<_>>() {
+            let now = Instant::now();
+            let lane = Arc::new(Lane {
+                start: Mutex::new(Start { run: 0, due: now, next: 0, left: None, over: false }),
+                end: Mutex::new(End { next: 0, run: 0, id: 0, sent: 0, meter: Meter::default() }),
+                sent: Condvar::new(),
+                again: AtomicU32::new(0),
+                curve: Mutex::default(),
+            });
+            let spawned = (0..AT_ONCE).filter(|_| {
+                let (shared, lane) = (self.clone(), lane.clone());
+                thread::Builder::new().name("Camera stream".into()).spawn(move || shared.stream(channel, &lane)).is_ok()
+            }).count();
+            // Without any, the next command tries again.
+            if spawned > 0 {
+                lanes.insert(channel, lane);
+            }
+        }
+    }
+
+    fn stream(&self, channel: usize, lane: &Lane) {
+        while let Some(slot) = self.next(channel, lane) {
+            let data = self.source.picture(slot.job.key).and_then(|picture| {
+                let shot = &slot.job.shot;
+                let curve = {
+                    let mut kept = lane.curve.lock().unwrap();
+                    match &*kept {
+                        Some(curve) if curve.fits(shot) => curve.clone(),
+                        _ => kept.insert(Arc::new(shot.curve())).clone(),
+                    }
+                };
+                shot.expose(&picture, &curve)
+            });
+            let failed = data.is_err();
+            if let Err(error) = &data {
+                self.done.lock().unwrap().entry(slot.job.key).or_default().error = error.clone();
+            } else {
+                // The picture leaves the sensor when the exposure ends.
+                self.wait_until(channel, slot.began + Duration::from_secs_f32(slot.job.shot.exposure_us / 1e6), slot.run);
+            }
+            self.finish(channel, lane, slot, data.ok());
+            if failed {
+                // Try again at an easy rate.
+                thread::sleep(AT_ONCE as u32 * LOOK);
+            }
+        }
+    }
+
+    /// Wait until the next picture is due, or for the end of the stream.
+    fn next(&self, channel: usize, lane: &Lane) -> Option<Slot> {
+        let mut start = lane.start.lock().unwrap();
+        loop {
+            if start.over {
+                return None;
+            }
+            let mut device = self.device.lock().unwrap();
+            device.expire();
+            let pace = device.pace(channel).filter(|_| !self.stopping());
+            let Some(pace) = pace else {
+                self.lanes.lock().unwrap().remove(&channel);
+                start.over = true;
+                return None;
             };
-            if !pace.triggered && !self.wait_until(channel, due, run) {
+            let now = Instant::now();
+            if pace.run != start.run {
+                (start.run, start.due, start.left) = (pace.run, now, pace.frames);
+                lane.again.store(0, Ordering::Release);
+            }
+            start.left = start.left.map(|n| n + lane.again.swap(0, Ordering::AcqRel));
+            let wait = if start.left == Some(0) || pace.triggered && !device.take_trigger(channel) {
+                LOOK
+            } else if pace.triggered {
+                Duration::ZERO
+            } else {
+                start.due.saturating_duration_since(now)
+            };
+            if !wait.is_zero() {
+                self.doze(device, wait);
                 continue;
             }
-            let (Some(job), time) = ({
-                let device = self.device.lock().unwrap();
-                (device.job(channel), device.now())
-            }) else { continue };
-            let began = Instant::now();
+            let (job, time) = (device.job(channel)?, device.now());
             // A late picture delays the next ones. It does not make them come faster.
-            due = (due + pace.period).max(began);
-            let data = match source.picture(job.key).and_then(|p| job.shot.expose(&p)) {
-                Ok(data) => data,
-                Err(error) => {
-                    self.fail(job.key, error);
-                    // Try again at an easy rate.
-                    due = due.max(began + LOOK);
-                    continue;
-                }
-            };
-            // The picture leaves the sensor when the exposure ends.
-            if !self.wait_until(channel, began + Duration::from_secs_f32(job.shot.exposure_us / 1e6), run) {
-                continue;
+            start.due = (start.due + pace.period).max(now);
+            start.left = start.left.map(|n| n - 1);
+            start.next += 1;
+            let period = (!pace.triggered).then_some(pace.period);
+            return Some(Slot { n: start.next - 1, run: pace.run, job, time, began: now, period, frames: pace.frames });
+        }
+    }
+
+    /// Wait for a command, at most for `time`.
+    fn doze(&self, device: std::sync::MutexGuard<Device>, time: Duration) {
+        if time > COARSE {
+            drop(self.changed.wait_timeout(device, (time - COARSE).min(LOOK)).unwrap());
+        } else {
+            drop(device);
+            thread::sleep(time);
+        }
+    }
+
+    /// Wait until `at`, or less long when run `run` ends.
+    fn wait_until(&self, channel: usize, at: Instant, run: u64) {
+        loop {
+            let device = self.device.lock().unwrap();
+            let left = at.saturating_duration_since(Instant::now());
+            if left.is_zero() || self.stopping() || device.pace(channel).is_none_or(|p| p.run != run) {
+                return;
             }
-            id = id.checked_add(1).unwrap_or(1);
+            self.doze(device, left);
+        }
+    }
+
+    fn wanted(&self, channel: usize, run: u64) -> bool {
+        !self.stopping() && self.device.lock().unwrap().pace(channel).is_some_and(|p| p.run == run)
+    }
+
+    /// Send a picture when all before it have gone. `data` is none when there is no picture.
+    fn finish(&self, channel: usize, lane: &Lane, Slot { n, run, job, time, period, frames, .. }: Slot, data: Option<Vec<u8>>) {
+        let mut end = lane.end.lock().unwrap();
+        while end.next != n {
+            end = lane.sent.wait(end).unwrap();
+        }
+        end.next += 1;
+        if end.run != run {
+            // Block numbers start again with each acquisition.
+            (end.run, end.id, end.sent) = (run, 0, 0);
+            self.kept.lock().unwrap().remove(&channel);
+        }
+        if let Some(data) = data.filter(|_| self.wanted(channel, run)) {
+            end.id = end.id.checked_add(1).unwrap_or(1);
             let shot = &job.shot;
             let block = Arc::new(Block {
-                id, time, format: shot.format, x: shot.x, y: shot.y, width: shot.width, height: shot.height, data, step: job.step,
+                id: end.id, time, format: shot.format, x: shot.x, y: shot.y, width: shot.width, height: shot.height, data, step: job.step,
             });
             {
                 let mut all = self.kept.lock().unwrap();
@@ -377,34 +584,39 @@ impl Shared {
                 }
             }
             self.transmit(channel, &block, job.to, job.delay, run);
+            end.sent += 1;
+            let rate = end.meter.frame(run, period, Instant::now());
             {
-                let rate = meter.frame(run, (!pace.triggered).then_some(pace.period), Instant::now());
                 let mut done = self.done.lock().unwrap();
                 let done = done.entry(job.key).or_default();
                 done.frames += 1;
                 done.error.clear();
                 done.rate = rate;
             }
-            taken += 1;
-            if pace.frames.is_some_and(|n| taken >= n) {
+            if frames == Some(end.sent) {
                 let mut device = self.device.lock().unwrap();
                 if device.pace(channel).is_some_and(|p| p.run == run) {
                     device.stop(channel);
                 }
             }
+        } else if frames.is_some() {
+            lane.again.fetch_add(1, Ordering::AcqRel);
         }
+        drop(end);
+        lane.sent.notify_all();
     }
 
     fn transmit(&self, channel: usize, block: &Block, to: SocketAddr, delay: Duration, run: u64) {
-        let mut packet = Vec::with_capacity(block.step + 8);
+        let (mut n, all) = (0, block.packets());
         let mut next = Instant::now();
-        for n in 0..block.packets() {
+        while n < all {
             // A client that has gone does not need the rest.
-            if n % 256 == 255 && self.device.lock().unwrap().pace(channel).is_none_or(|p| p.run != run) {
+            if n > 0 && n.is_multiple_of(256) && !self.wanted(channel, run) {
                 return;
             }
-            block.write(n, &mut packet);
-            let _ = self.stream.send_to(&packet, to);
+            let end = if delay.is_zero() { all.min(n + batch::MOST) } else { n + 1 };
+            batch::send(&self.stream, to, block, n..end);
+            n = end;
             if !delay.is_zero() {
                 // Too short for a sleep, which can take a millisecond.
                 next += delay;
@@ -420,7 +632,6 @@ impl Shared {
 mod tests {
     use super::*;
     use crate::{Picture, PixelFormat, Pixels, Settings, device::{reg, std_reg}};
-    use std::sync::atomic::AtomicU32;
 
     /// Each picture is one shade brighter than the one before.
     struct Shades(AtomicU32);
@@ -443,9 +654,13 @@ mod tests {
 
     impl Client {
         fn new(settings: impl FnOnce(&mut Settings)) -> Self {
+            Self::with(Shades(AtomicU32::new(0)), settings)
+        }
+
+        fn with(source: impl Source, settings: impl FnOnce(&mut Settings)) -> Self {
             let mut s = Settings {
                 width: 64, height: 64, depth: false, format: PixelFormat::Mono8, fps: 50.0, exposure_us: 100.0, gain_db: 0.0,
-                black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false,
+                black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false, line: false,
             };
             // The neutral brightness at this exposure.
             s.gain_db = 40.0;
@@ -454,7 +669,8 @@ mod tests {
             let identity = Identity {
                 serial: "1".into(), name: String::new(), version: "1".into(), ip: lo.ip, mask: lo.mask, mac: lo.mac, mtu: lo.mtu,
             };
-            let camera = Server::start(vec![Setup { adapter: lo, identity, feeds: vec![feed(0, s.clone()), feed(1, s)] }], 0, Shades(AtomicU32::new(0))).unwrap();
+            let mut camera = Server::new(0, source);
+            camera.set(vec![Setup { adapter: lo, identity, feeds: vec![feed(0, s.clone()), feed(1, s)] }]).unwrap();
             let socket = || {
                 let s = UdpSocket::bind("127.0.0.1:0").unwrap();
                 s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
@@ -554,6 +770,80 @@ mod tests {
     }
 
     #[test]
+    fn the_input_line_triggers_a_picture() {
+        let c = Client::new(|s| (s.trigger, s.line) = (true, true));
+        c.write(reg::START, 1);
+        c.write(reg::TRIGGER_SOFTWARE, 1);
+        c.camera.pulse(1);
+        assert!(c.quiet());
+        c.camera.pulse(0);
+        assert_eq!(c.block().unwrap(), 1);
+    }
+
+    /// Each picture takes three times as long as there is between two of them.
+    #[test]
+    fn slow_pictures_overlap_and_leave_in_order() {
+        struct Slow(AtomicU32);
+        impl Source for Slow {
+            fn picture(&self, _: u32) -> Result<Picture, String> {
+                let n = self.0.fetch_add(1, Ordering::Relaxed);
+                // The later ones are sooner ready than the ones before them.
+                thread::sleep(Duration::from_millis([75, 60, 45][n as usize % 3]));
+                Ok(Picture { width: 64, height: 64, pixels: Pixels::Rgba(vec![n as u8; 64 * 64 * 4]) })
+            }
+        }
+        let c = Client::with(Slow(AtomicU32::new(0)), |s| s.fps = 40.0);
+        c.write(reg::START, 1);
+        let began = Instant::now();
+        for n in 1..=30 {
+            assert_eq!(c.block().unwrap(), n);
+        }
+        // One at a time would take 1.8 s.
+        assert!(began.elapsed() < Duration::from_millis(1300), "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn a_picture_that_fails_does_not_count_and_the_stream_goes_on() {
+        struct Sometimes(AtomicU32);
+        impl Source for Sometimes {
+            fn picture(&self, _: u32) -> Result<Picture, String> {
+                match self.0.fetch_add(1, Ordering::Relaxed) {
+                    0 | 2 => Err("not now".into()),
+                    n => Ok(Picture { width: 64, height: 64, pixels: Pixels::Rgba(vec![n as u8; 64 * 64 * 4]) }),
+                }
+            }
+        }
+        let c = Client::with(Sometimes(AtomicU32::new(0)), |_| {});
+        c.write(reg::MODE, 2);
+        c.write(reg::FRAME_COUNT, 3);
+        c.write(reg::START, 1);
+        assert_eq!([(); 3].map(|_| c.block().unwrap()), [1, 2, 3]);
+        for _ in 0..4 {
+            c.packet().unwrap();
+        }
+        assert!(c.quiet());
+        assert_eq!(c.camera.status()[0].1.feeds[0].frames, 3);
+    }
+
+    /// A picture that never comes must not hold up the person who turns the cameras off.
+    #[test]
+    fn the_cameras_go_off_while_a_picture_is_awaited() {
+        struct Never;
+        impl Source for Never {
+            fn picture(&self, _: u32) -> Result<Picture, String> {
+                thread::sleep(Duration::from_secs(5));
+                Err("too late".into())
+            }
+        }
+        let c = Client::with(Never, |_| {});
+        c.write(reg::START, 1);
+        thread::sleep(Duration::from_millis(50));
+        let began = Instant::now();
+        drop(c.camera);
+        assert!(began.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
     fn closing_the_stream_port_ends_the_stream() {
         let c = Client::new(|_| {});
         c.write(reg::START, 1);
@@ -620,16 +910,17 @@ mod tests {
         let port = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let settings = Settings {
             width: 64, height: 64, depth: false, format: PixelFormat::Mono8, fps: 50.0, exposure_us: 100.0, gain_db: 0.0,
-            black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false,
+            black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false, line: false,
         };
-        let setups = [[127, 0, 0, 1], [127, 0, 0, 2]].iter().zip(0..).map(|(ip, key)| {
-            let adapter = lo.with((*ip).into());
+        let setup = |last: u8, key: u32, settings: &Settings| {
+            let adapter = lo.with([127, 0, 0, last].into());
             let identity = Identity {
                 serial: key.to_string(), name: String::new(), version: "1".into(), ip: adapter.ip, mask: adapter.mask, mac: adapter.mac, mtu: 1500,
             };
             Setup { adapter, identity, feeds: vec![feed(key, settings.clone())] }
-        });
-        let server = Server::start(setups.collect(), port, Shades(AtomicU32::new(0))).unwrap();
+        };
+        let mut server = Server::new(port, Shades(AtomicU32::new(0)));
+        server.set(vec![setup(1, 0, &settings), setup(2, 1, &settings)]).unwrap();
         let client = UdpSocket::bind("127.0.0.1:0").unwrap();
         client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
         let mut macs = Vec::new();
@@ -642,7 +933,23 @@ mod tests {
             macs.push(answer[12..16].to_vec());
         }
         assert_ne!(macs[0], macs[1]);
-        server.apply(&[feed(1, Settings { fps: 10.0, ..settings })]);
-        assert_eq!(server.status().iter().map(|(ip, s)| (ip.octets()[3], s.feeds[0].key)).collect::<Vec<_>>(), [(1, 0), (2, 1)]);
+        let there = |server: &Server| server.status().iter().map(|(ip, s)| (ip.octets()[3], s.feeds[0].key)).collect::<Vec<_>>();
+        assert_eq!(there(&server), [(1, 0), (2, 1)]);
+        // One leaves, one comes, and the one that stays keeps its client.
+        client.send_to(&[0x42, 1, 0, 0x82, 0, 8, 0, 2, 0, 0, 0x0a, 0, 0, 0, 0, 2], ("127.0.0.2", port)).unwrap();
+        client.recv_from(&mut [0; 64]).unwrap();
+        server.set(vec![setup(2, 1, &Settings { fps: 10.0, ..settings.clone() }), setup(3, 2, &settings)]).unwrap();
+        assert_eq!(there(&server), [(2, 1), (3, 2)]);
+        let status = server.status();
+        assert_eq!((status[0].1.client, status[0].1.waiting), (Some(Ipv4Addr::LOCALHOST.into()), true));
+        // A device whose port another program has does not keep the others from running.
+        let taken = UdpSocket::bind(("127.0.0.4", port)).unwrap();
+        assert!(server.set(vec![setup(4, 3, &settings), setup(3, 2, &settings)]).is_err());
+        assert_eq!(there(&server), [(3, 2)]);
+        drop(taken);
+        server.set(vec![setup(4, 3, &settings), setup(3, 2, &settings)]).unwrap();
+        assert_eq!(server.status().len(), 2);
+        server.set(Vec::new()).unwrap();
+        drop(UdpSocket::bind(("127.0.0.3", port)).expect("the port is free again"));
     }
 }

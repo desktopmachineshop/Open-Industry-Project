@@ -271,17 +271,15 @@
     onClients: on('opcua-clients'), onStopped: on('opcua-stopped'),
   }
   window.oipGige = {
-    adapters: client('gige', 'adapters'), open: client('gige', 'open'), settings: client('gige', 'settings'),
-    status: client('gige', 'status'), close: closing(client('gige', 'close')),
-    // `draw` takes the key of a camera and answers with a picture, or rejects with the reason that there is none.
+    adapters: client('gige', 'adapters'), open: client('gige', 'open'), cameras: client('gige', 'cameras'),
+    status: client('gige', 'status'), lend: client('gige', 'lend'), close: closing(client('gige', 'close')),
+    pulse: key => void client('gige', 'pulse')({ key }),
+    // `draw` takes the key of a camera and the ticket of a picture, with which the renderer sends the pixels. It
+    // rejects with the reason when there is no picture.
     onPicture: draw => on('picture')(({ n, key }) => {
-      draw(key).then(
-        ({ bytes, ...value }) => fetch(endpoint, {
-          method: 'POST', mode: 'same-origin', redirect: 'error', body: bytes,
-          headers: { 'X-OIP-Reply': JSON.stringify({ page, op: 'reply', data: { id: n, value } }) },
-        }),
-        e => request('reply', { id: n, value: { error: e instanceof Error ? e.message : String(e) } }),
-      ).catch(log)
+      draw(key, { page, n })
+        .catch(e => request('reply', { id: n, value: { error: e instanceof Error ? e.message : String(e) } }))
+        .catch(log)
     }),
   }
   window.oipPlcIo = {

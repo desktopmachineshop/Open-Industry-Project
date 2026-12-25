@@ -25,9 +25,19 @@ impl Adapter {
         other
     }
 
+    /// The name without that of an alias, such as eth0 for eth0:1.
+    pub fn device(&self) -> &str {
+        self.name.split(':').next().unwrap_or_default()
+    }
+
+    /// The network of this address.
+    pub fn network(&self) -> Ipv4Addr {
+        (u32::from(self.ip) & u32::from(self.mask)).into()
+    }
+
     /// Whether `ip` is on this adapter's own network.
     pub fn reaches(&self, ip: Ipv4Addr) -> bool {
-        u32::from(self.ip) & u32::from(self.mask) == u32::from(ip) & u32::from(self.mask)
+        self.network() == Ipv4Addr::from(u32::from(ip) & u32::from(self.mask))
     }
 }
 
@@ -83,8 +93,7 @@ pub fn adapters() -> std::io::Result<Vec<Adapter>> {
     unsafe { libc::freeifaddrs(first) };
     for adapter in &mut out {
         // An alias such as eth0:1 has the hardware of eth0.
-        let hardware = adapter.name.split(':').next().unwrap_or_default();
-        if let Some((mac, mtu)) = links.get(hardware) {
+        if let Some((mac, mtu)) = links.get(adapter.device()) {
             (adapter.mac, adapter.mtu) = (*mac, *mtu);
         }
     }

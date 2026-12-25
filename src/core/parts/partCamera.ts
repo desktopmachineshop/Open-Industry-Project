@@ -1,6 +1,7 @@
 // A rig link's camera (RigLink.camera) at a part's params: the picture a client of the live link is sent.
 // Shared by the validator (the limits), the render (what it draws) and the editor (what it lists).
 
+import { canonicalAddress } from '../io/iecAddress'
 import { clamp } from '../math'
 import type { CameraPixelFormat, RigCamera } from './partPackage'
 
@@ -29,6 +30,8 @@ export interface CameraSensor {
   reverseY: boolean
   pixelFormat: CameraPixelFormat
   trigger: boolean
+  /** The tag whose rising edge is the trigger, or '' when the trigger is a command of the vision software. */
+  line: string
 }
 
 /** The range each value may take. A param outside it is clamped, a declared value outside it is a validation error. */
@@ -83,7 +86,8 @@ export const CAMERA_PARAM_TYPES = {
   reverseYParam: 'boolean',
   triggerParam: 'boolean',
   pixelFormatParam: 'enum',
-} as const satisfies Partial<Record<keyof RigCamera, 'boolean' | 'number' | 'enum'>>
+  triggerTagParam: 'tag',
+} as const satisfies Partial<Record<keyof RigCamera, 'boolean' | 'number' | 'enum' | 'tag'>>
 
 function paramNumber(params: Readonly<Record<string, unknown>>, param: string | undefined, declared: number, lo: number, hi: number): number {
   const v = param !== undefined ? params[param] : undefined
@@ -104,6 +108,8 @@ export function resolveCamera(cam: RigCamera, params: Readonly<Record<string, un
     const v = param !== undefined ? params[param] : undefined
     return typeof v === 'boolean' ? v : declared === true
   }
+  const tag = cam.triggerTagParam !== undefined ? params[cam.triggerTagParam] : undefined
+  const line = typeof tag === 'string' ? tag.trim() : ''
   const near = cam.near ?? CAMERA_NEAR
   const format = cam.pixelFormatParam !== undefined ? params[cam.pixelFormatParam] : undefined
   return {
@@ -125,6 +131,7 @@ export function resolveCamera(cam: RigCamera, params: Readonly<Record<string, un
       reverseY: flag(cam.reverseYParam, cam.reverseY),
       pixelFormat: CAMERA_PIXEL_FORMATS.find((f) => f === format) ?? cam.pixelFormat ?? 'Mono8',
       trigger: flag(cam.triggerParam, cam.trigger),
+      line: canonicalAddress(line) ?? line,
     },
   }
 }

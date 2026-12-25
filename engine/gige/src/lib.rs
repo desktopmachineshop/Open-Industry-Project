@@ -5,6 +5,7 @@
 //! camera, or several devices with an address each, which [`addresses`] can add to the adapter.
 
 pub mod addresses;
+mod batch;
 mod device;
 mod gvsp;
 mod image;
@@ -20,6 +21,13 @@ pub const PORT: u16 = 3956;
 
 /// Where the pictures come from. It may take as long as a picture needs.
 pub trait Source: Send + Sync + 'static {
-    /// The picture of the camera with this [`Feed::key`]. Each camera has a thread of its own that calls this.
+    /// The picture of the camera with this [`Feed::key`]. A stream asks for a few at a time, from threads of its own,
+    /// and sends them in the order in which it asked.
     fn picture(&self, key: u32) -> Result<Picture, String>;
+}
+
+impl<T: Source> Source for std::sync::Arc<T> {
+    fn picture(&self, key: u32) -> Result<Picture, String> {
+        (**self).picture(key)
+    }
 }

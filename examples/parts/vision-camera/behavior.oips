@@ -116,7 +116,12 @@ oip VisionCamera {
   param trigger: bool = false {
     label: "Wait for trigger",
     group: "Sensor",
-    desc: "A GigE Vision client receives a picture only after it sends a software trigger, until it turns the trigger mode off."
+    desc: "A GigE Vision client receives a picture only after a trigger, until it turns the trigger mode off. The trigger is the tag below, or a command of the client when there is no tag."
+  };
+  input triggerTag: bool = "" {
+    label: "Trigger",
+    group: "Sensor",
+    desc: "Each rising edge of this tag is a trigger, as from a PLC output wired to the camera. Vision software calls it Line1 and can choose the software trigger instead. Leave it empty for the software trigger."
   };
 
   controller camera;

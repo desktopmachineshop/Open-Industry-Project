@@ -29,6 +29,8 @@ pub struct Settings {
     pub reverse_y: bool,
     /// Wait for a trigger before each picture.
     pub trigger: bool,
+    /// The trigger is the input line of the camera, which [`crate::server::Server::pulse`] is, and not a command.
+    pub line: bool,
 }
 
 /// One camera of the device. Each has a stream channel and registers of its own.
@@ -64,6 +66,10 @@ pub struct Identity {
 pub struct Status {
     /// the address of the program that controls it
     pub client: Option<IpAddr>,
+    /// the last program that searched for cameras, and how long ago
+    pub searched: Option<(IpAddr, Duration)>,
+    /// The scene has changed, and the client keeps what it has until it lets go.
+    pub waiting: bool,
     /// The cameras as the client sees them now, in the order of their stream channels.
     pub feeds: Vec<FeedStatus>,
 }
@@ -73,6 +79,8 @@ pub struct FeedStatus {
     pub key: u32,
     pub streaming: bool,
     pub frames: u64,
+    /// packets that the client asked for again
+    pub resent: u64,
     pub error: String,
     /// none until it is measured, and while a trigger decides when a picture is due
     pub rate: Option<Rate>,
@@ -107,6 +115,7 @@ pub mod reg {
         FPS = 0x40, EXPOSURE = 0x44, GAIN = 0x48, BLACK_LEVEL = 0x4c, GAMMA = 0x50,
         REVERSE_X = 0x54, REVERSE_Y = 0x58,
         TRIGGER = 0x5c, TRIGGER_SOFTWARE = 0x60, RESULTING_FPS = 0x64, LOCKED = 0x68, IS_DEPTH = 0x6c, IS_PICTURE = 0x70,
+        TRIGGER_SOURCE = 0x74,
     }
 }
 
@@ -155,9 +164,13 @@ struct Holder {
 
 pub struct Device {
     identity: Identity,
+    /// what `channels` began as
+    feeds: Vec<Feed>,
     channels: Vec<Channel>,
-    /// Cameras of the scene that wait for the client to let go.
-    pending: Option<Vec<Feed>>,
+    /// A name and cameras of the scene that wait for the client to let go.
+    pending: Option<(String, Vec<Feed>)>,
+    /// the last search: from where, its number, and when
+    searched: Option<((SocketAddr, u16), Instant)>,
     xml: Vec<u8>,
     started: Instant,
     latched: u64,
@@ -272,6 +285,13 @@ impl Channel {
         self.triggers = 0;
     }
 
+    /// A camera misses a trigger that comes while it is not waiting for one. One may wait here.
+    fn trigger(&mut self, line: bool) {
+        if self.acquiring && self.settings.trigger && self.settings.line == line {
+            self.triggers = 1;
+        }
+    }
+
     /// The fastest rate that the exposure leaves room for.
     fn resulting_fps(&self) -> f32 {
         self.settings.fps.min(1e6 / self.settings.exposure_us)
@@ -349,6 +369,7 @@ impl Channel {
             reg::REVERSE_X => s.reverse_x as u32,
             reg::REVERSE_Y => s.reverse_y as u32,
             reg::TRIGGER => s.trigger as u32,
+            reg::TRIGGER_SOURCE => s.line as u32,
             reg::RESULTING_FPS => self.resulting_fps().to_bits(),
             reg::LOCKED => self.locked,
             reg::IS_DEPTH => s.depth as u32,
@@ -428,12 +449,11 @@ impl Channel {
                 check!(v <= 1, self.settings.trigger = v == 1);
                 self.triggers = 0;
             }
-            // A camera misses a trigger that comes while it is not waiting for one. One may wait here.
-            reg::TRIGGER_SOFTWARE => {
-                if self.acquiring && self.settings.trigger {
-                    self.triggers = 1;
-                }
+            reg::TRIGGER_SOURCE => {
+                check!(v <= 1, self.settings.line = v == 1);
+                self.triggers = 0;
             }
+            reg::TRIGGER_SOFTWARE => self.trigger(false),
             reg::LOCKED => self.locked = v,
             _ => return Err(if self.read(at).is_some() { WRITE_PROTECT } else { INVALID_ADDRESS }),
         }
@@ -447,8 +467,10 @@ impl Device {
         let mut device = Self {
             xml: Vec::new(),
             identity,
+            feeds: Vec::new(),
             channels: Vec::new(),
             pending: None,
+            searched: None,
             started: Instant::now(),
             latched: 0,
             holder: None,
@@ -456,23 +478,43 @@ impl Device {
             source_port: 0,
             run: 0,
         };
-        device.adopt(feeds);
+        device.adopt(feeds.into_iter().take(MAX_FEEDS).collect());
         device
     }
 
-    /// Take the cameras of the scene. A client in control keeps what it has until it lets go.
-    pub fn apply(&mut self, feeds: Vec<Feed>) {
-        if self.holder.is_some() {
-            self.pending = Some(feeds);
-        } else {
-            self.adopt(feeds);
+    /// Take the cameras of the scene. A client in control keeps what it has until it lets go, unless none of its
+    /// cameras is left: then it loses them all, as when they are unplugged, and finds the new ones when it connects.
+    pub fn apply(&mut self, name: String, mut feeds: Vec<Feed>) {
+        feeds.truncate(MAX_FEEDS);
+        self.pending = None;
+        if feeds == self.feeds {
+            return;
+        }
+        self.pending = Some((name, feeds));
+        let kept = self.pending.iter().flat_map(|(_, feeds)| feeds).any(|f| self.channels.iter().any(|c| c.key == f.key));
+        if self.holder.is_none() || !kept {
+            self.release();
         }
     }
 
-    fn adopt(&mut self, mut feeds: Vec<Feed>) {
-        feeds.truncate(MAX_FEEDS);
+    fn adopt(&mut self, feeds: Vec<Feed>) {
         self.xml = xml::describe(&feeds).into_bytes();
-        self.channels = feeds.into_iter().map(|feed| Channel::new(feed, self.identity.mtu)).collect();
+        self.channels = feeds.iter().cloned().map(|feed| Channel::new(feed, self.identity.mtu)).collect();
+        self.feeds = feeds;
+    }
+
+    /// Whether a change of the scene waits for the client.
+    pub fn waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn searched(&self) -> Option<(IpAddr, Duration)> {
+        self.searched.map(|((peer, _), at)| (peer.ip(), at.elapsed()))
+    }
+
+    /// A pulse on the input line of camera `key`.
+    pub fn pulse(&mut self, key: u32) {
+        self.channels.iter_mut().filter(|c| c.key == key).for_each(|c| c.trigger(true));
     }
 
     pub fn now(&self) -> u64 {
@@ -498,7 +540,8 @@ impl Device {
             channel.stream_port = 0;
             channel.locked = 0;
         }
-        if let Some(feeds) = self.pending.take() {
+        if let Some((name, feeds)) = self.pending.take() {
+            self.identity.name = name;
             self.adopt(feeds);
         }
     }
@@ -506,6 +549,11 @@ impl Device {
     /// The key of each camera and whether it sends, in the order of the stream channels.
     pub fn feeds(&self) -> impl Iterator<Item = (u32, bool)> {
         self.channels.iter().map(|c| (c.key, c.pace().is_some()))
+    }
+
+    /// The channels that send now.
+    pub fn streaming(&self) -> impl Iterator<Item = usize> {
+        self.channels.iter().enumerate().filter(|(_, c)| c.pace().is_some()).map(|(n, _)| n)
     }
 
     pub fn stop(&mut self, channel: usize) {
@@ -686,7 +734,15 @@ impl Device {
         let words = |b: &[u8]| b.as_chunks::<4>().0.iter().map(|w| u32::from_be_bytes(*w)).collect::<Vec<_>>();
         match command {
             // discovery
-            0x0002 => reply(OK, &self.read_memory(0, DISCOVERY)?),
+            0x0002 => {
+                // On Windows one search arrives twice, at the socket of this address and at the one for all of them.
+                let (now, this) = (Instant::now(), (peer, id));
+                if self.searched.is_some_and(|(last, at)| last == this && now - at < Duration::from_millis(100)) {
+                    return None;
+                }
+                self.searched = Some((this, now));
+                reply(OK, &self.read_memory(0, DISCOVERY)?)
+            }
             // A temporary address. The operating system owns ours, so only the one we have can be agreed to.
             0x0004 => {
                 let ours = body.len() == 56 && body[2..8] == self.identity.mac && body[20..24] == self.identity.ip.octets();
@@ -802,7 +858,7 @@ mod tests {
     pub fn settings() -> Settings {
         Settings {
             width: 642, height: 480, depth: false, format: PixelFormat::Mono8, fps: 20.0, exposure_us: 10_000.0,
-            gain_db: 0.0, black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false,
+            gain_db: 0.0, black_level: 0.0, gamma: 1.0, reverse_x: false, reverse_y: false, trigger: false, line: false,
         }
     }
 
@@ -854,7 +910,10 @@ mod tests {
     #[test]
     fn discovery_says_who_and_where_it_is() {
         let packet = [0x42, 0x11, 0, 2, 0, 0, 0, 1];
-        let answer = device().handle(&packet, Client::new(9).0, &mut Vec::new()).unwrap();
+        let mut d = device();
+        let answer = d.handle(&packet, Client::new(9).0, &mut Vec::new()).unwrap();
+        assert!(d.handle(&packet, Client::new(9).0, &mut Vec::new()).is_none(), "the same search again");
+        assert_eq!(d.searched().unwrap().0, Client::new(9).0.ip());
         assert_eq!(answer[..8], [0, 0, 0, 3, 0, 0xf8, 0, 1]);
         let body = &answer[8..];
         assert_eq!(body.len(), 0xf8);
@@ -937,16 +996,53 @@ mod tests {
         let mut d = device();
         let a = Client::new(9);
         a.write(&mut d, std_reg::CONTROL, CONTROL);
-        d.apply(feeds(&[Settings { width: 1280, ..settings() }]));
+        d.apply("Line 1".into(), feeds(&[Settings { width: 1280, ..settings() }]));
         assert_eq!(a.read(&mut d, reg::SENSOR_WIDTH), 642);
+        assert!(d.waiting());
         a.write(&mut d, std_reg::CONTROL, 0);
         assert_eq!(a.read(&mut d, reg::SENSOR_WIDTH), 1280);
+        // What the scene already said again changes nothing that a client set.
+        a.write(&mut d, std_reg::CONTROL, CONTROL);
+        a.write(&mut d, reg::WIDTH, 320);
+        d.apply("Line 1".into(), feeds(&[Settings { width: 1280, ..settings() }]));
+        assert!(!d.waiting() && a.read(&mut d, reg::WIDTH) == 320);
+    }
+
+    #[test]
+    fn a_client_loses_control_when_all_its_cameras_are_gone() {
+        let mut d = device();
+        let a = Client::new(9);
+        a.write(&mut d, std_reg::CONTROL, CONTROL);
+        a.write(&mut d, std_reg::STREAM_PORT, 6000);
+        a.write(&mut d, reg::START, 1);
+        d.apply("Line 2".into(), vec![Feed { key: 99, name: String::new(), settings: Settings { width: 800, ..settings() } }]);
+        assert_eq!((a.read(&mut d, std_reg::CONTROL), a.read(&mut d, reg::SENSOR_WIDTH)), (0, 800));
+        assert!(d.pace(0).is_none() && !d.waiting());
+    }
+
+    #[test]
+    fn a_line_and_a_command_trigger_only_when_they_are_the_source() {
+        let mut d = device();
+        let a = Client::new(9);
+        a.write(&mut d, std_reg::CONTROL, CONTROL);
+        a.write(&mut d, reg::TRIGGER, 1);
+        a.write(&mut d, reg::START, 1);
+        d.pulse(7);
+        assert!(!d.take_trigger(0));
+        a.write(&mut d, reg::TRIGGER_SOFTWARE, 1);
+        assert!(d.take_trigger(0));
+        a.write(&mut d, reg::TRIGGER_SOURCE, 1);
+        a.write(&mut d, reg::TRIGGER_SOFTWARE, 1);
+        d.pulse(8);
+        assert!(!d.take_trigger(0));
+        d.pulse(7);
+        assert!(d.take_trigger(0) && !d.take_trigger(0));
     }
 
     #[test]
     fn each_camera_has_a_stream_and_settings_of_its_own() {
         let mut d = device();
-        d.apply(feeds(&[settings(), Settings { width: 320, trigger: true, ..settings() }]));
+        d.apply("Line 1".into(), feeds(&[settings(), Settings { width: 320, trigger: true, ..settings() }]));
         let a = Client::new(9);
         let second = |at: u32| at + if at >= OWN { OWN_STEP } else { CHANNEL_STEP };
         assert_eq!(a.read(&mut d, 0x0904), 2);
@@ -963,7 +1059,7 @@ mod tests {
         let asked = a.send(&mut d, 0x40, &[1 << 16 | 5, 2, 3]).2;
         assert_eq!(asked, [Effect::Resend { channel: 1, block: 5, first: 2, last: 3 }]);
         // Another camera list waits for the client, and then stops the streams of the old one.
-        d.apply(feeds(&[settings()]));
+        d.apply("Line 1".into(), feeds(&[settings()]));
         assert!(d.pace(1).is_some());
         a.write(&mut d, std_reg::CONTROL, 0);
         assert!(d.pace(1).is_none() && a.read(&mut d, 0x0904) == 1);
@@ -1024,7 +1120,7 @@ mod tests {
             packet.extend((0..len).map(|_| next() as u8));
             // Often a register that exists.
             if len >= 12 {
-                let at = [reg::START, std_reg::CONTROL, std_reg::STREAM_PORT][next() as usize % 3] + next() % 0x70;
+                let at = [reg::START, std_reg::CONTROL, std_reg::STREAM_PORT][next() as usize % 3] + next() % 0x78;
                 packet[8..12].copy_from_slice(&at.to_be_bytes());
             }
             d.handle(&packet, a.0, &mut Vec::new());

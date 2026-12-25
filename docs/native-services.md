@@ -4,8 +4,9 @@ Open **Settings > Connections** in the [native editor](native-desktop.md)
 to enable local services. Agent connections and Live link both start disabled.
 The system confirmation dialog defaults to Cancel. Linux needs `zenity` or `kdialog` to show it.
 Without either, every request is refused. Closing or reloading
-the editor ends the grants, with one exception for an agent switching
-projects. The benchmark page has no service API.
+the editor ends the grants, with two exceptions: an agent switching
+projects, and [network cameras](#network-cameras), which stay on until the
+person turns them off. The benchmark page has no service API.
 
 ## Editor connections
 
@@ -51,7 +52,7 @@ projects. The benchmark page has no service API.
 * **OPC UA server** publishes a simulated controller's variables to a SCADA or HMI. Starting it asks for
   approval. It listens on this computer only, unless the network setting is on.
 * **Network cameras** puts cameras of the scene on the network of a chosen adapter, as
-  [GigE Vision devices](#network-cameras). Starting them asks for approval. The protocol has no password.
+  [GigE Vision devices](#network-cameras). Starting them asks for approval once for a network. The protocol has no password.
 
 ### Desktop polling
 
@@ -121,11 +122,25 @@ without another prompt. An open link keeps the page running while the window is 
 GenICam description, and the image stream. It is written for interoperability from public information, and is
 neither certified nor tested by the A3, which owns the GigE Vision standard.
 
-The [service](../apps/native/src/services/clients/gige.rs) asks the
-[editor](../src/editor/links/gigeCamera.ts) for a picture when one is due, and nothing is drawn while no client
-acquires. The device applies the exposure, gain, black level, gamma, mirroring and region, then packs the pixels.
+Only the person turns the cameras off. The switch and the choices beside it are kept on this computer, and so is the
+approval, for one adapter on one network (`network-cameras.json` in the app's data folder). Turning the cameras off
+removes it. While they are on:
+
+* They are for every project. The cameras of the open scene join, leave and change as it is edited. A camera can be
+  left out, which is remembered for its project. A scene without cameras has nothing on the network.
+* The [service](../apps/native/src/services/cameras.rs) belongs to the app and not to the page. A client that is
+  connected stays connected while the page is loaded again or opens a project with the same cameras, and gets its next
+  picture when the scene can be drawn. Without a page for 120 seconds the devices go, and the next page puts them back.
+* When the adapter is away, has another address or another program holds the port, Settings says so, and the cameras
+  come back by themselves. On another network they wait: that one needs an approval of its own.
+* After a restart of the app they go on without a question.
+
+The service asks the [editor](../src/editor/links/gigeCamera.ts) for a picture when one is due, and nothing is drawn
+while no client acquires. The pixels go from the renderer to the device without passing through the page. Up to three
+pictures of a camera are under way at a time, so a slow step does not hold up the next picture. The device applies the
+exposure, gain, black level, gamma, mirroring and region, then packs the pixels.
 The Vision Camera's settings are where a client starts. While one controls the camera, its own values count, and a
-change in the Inspector waits until it lets go.
+change in the Inspector waits until it lets go. Settings marks that camera.
 
 | | |
 | --- | --- |
@@ -133,12 +148,18 @@ change in the Inspector waits until it lets go.
 | Size | 16 to 4096 pixels a side in the Inspector, at most 4096 x 3072. A client can choose a region |
 | Frame rate | 0.1 to 60 a second in real time. The exposure time and the speed of the computer limit it |
 | Exposure, gain | 10 to 1000000 µs, 0 to 48 dB. 10000 µs at 0 dB is as bright as the 3D view |
-| Trigger | software trigger only |
+| Trigger | `Software`, or `Line1`, which a PLC tag drives |
 | Clients | one at a time controls a device and receives its pictures. A client may ask for a lost packet again |
 | Cameras | up to 512 on one address, which is what the protocol has registers for. The speed of the computer is the real limit |
 
 The scene is drawn with 8 bits a channel, so the 10, 12 and 16-bit formats have no more detail than that. A long
 exposure does not blur movement, and gain adds no noise. There is no lens distortion or depth of field.
+
+**Trigger** on the Vision Camera names a BOOL tag, as from a PLC output that is wired to the camera. Each rising edge
+takes a picture of the scene as it is then. The simulated controllers report the tag scan by scan, so an output that is
+on for a single scan is enough. A tag of a PLC outside is read once a step of the simulation, and has to stay on for
+longer than that. With **Wait for trigger** on, a client finds `TriggerMode` on and `TriggerSource` at `Line1`, or at
+`Software` when there is no tag. It can change both. Triggers that come faster than pictures can be sent are lost.
 
 GigE Vision knows a camera by its address and has one fixed port, so several cameras share the network in one of two
 ways, under **Addresses**:
@@ -148,16 +169,21 @@ ways, under **Addresses**:
   *n*. This needs no special rights. Some vision software opens only the first channel.
 * **An address for each camera**: a device for each. The first has the address of the adapter. The others take
   further addresses that the adapter has already, and [lend it](../engine/gige/src/addresses.rs) the rest, which only
-  an administrator may do: the system asks once each time the cameras are turned on. The addresses go when the
-  cameras are turned off or the app ends, also after a crash. The app uses addresses that nothing answers at, or
+  an administrator may do. The system asks when the person turns the cameras on. For a camera that is added later, and
+  after a restart, a notice says that it has no address yet, and **Add addresses** in Settings asks again. The other
+  cameras stay on the network meanwhile, and each keeps its address while others come and go. The lent addresses go
+  when the cameras are turned off or the app ends, also after a crash. The app uses addresses that nothing answers at, or
   those from **First extra address** on. A device that is switched off does not answer, so ask who runs the network
   which addresses are reserved. On Linux this needs `pkexec` and `ip`.
 
-With one camera the two are the same. The cameras are fixed while they are on.
+With one camera the two are the same. With one address, a client that is connected keeps the streams that it found
+when cameras are added or removed. It has to connect again to see the new ones, which Settings says.
 
 Each camera's line in Settings shows the frame rate that leaves and the target, which is the requested rate or what
 the exposure leaves room for. A camera that stays below 90 % of it for 5 seconds is marked there, and a notice says
-so once. A triggered camera has no target.
+so once. A triggered camera has no target. **Vision software** tells when a program last searched for cameras on this
+network, and from which address. When it stays empty, the search does not reach this computer: look at the firewall, the
+adapter and the network of the other computer.
 
 Software that uses the system's own sockets can also run on the same computer. Choose the adapter with the
 computer's LAN address, not loopback, which no client searches.
