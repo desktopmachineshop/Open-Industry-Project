@@ -149,7 +149,7 @@
           </table>
         </div>
         <p>
-          The camera has no tag. Its settings are in the Inspector: <span class="ui">Height (m)</span>,
+          The script does the looking, so the camera needs no tag. Its settings are in the Inspector: <span class="ui">Height (m)</span>,
           <span class="ui">Reach (m)</span> and <span class="ui">Tilt (°)</span> aim it, and the
           <span class="ui">Camera</span> group holds the field of view, the picture size and the frame rate. The defaults
           suit this example.
@@ -332,6 +332,7 @@ subprocess.run([
       <div class="wrap">
         <h2>Depth, timing and lost connections</h2>
         <ul class="dash">
+          <li><b>Without a script:</b> the camera reads QR labels and finds boxes by itself. Name a tag in its <span class="ui">Codes</span> or <span class="ui">Boxes</span> settings, and the PLC program reads it like any other input. This works in the browser too.</li>
           <li><b>Depth:</b> tick <span class="ui">Depth camera</span> in the camera's settings and each picture is a 16-bit PNG of distances in millimetres. Read those with <code>frame</code>. The RTSP example is for colour pictures.</li>
           <li><b>Timing:</b> the camera's frame rate is real time, not simulated time. <code>X-OIP-Time</code> gives the simulated time a picture shows. For a repeatable test, pause the simulation before you take a picture.</li>
           <li><b>Lost connections:</b> if the script ends, <code>BoxSeen</code> keeps its last value. For a line that must stop when its vision system fails, have the script count up a second variable and let the program stop the belt when the count stands still.</li>

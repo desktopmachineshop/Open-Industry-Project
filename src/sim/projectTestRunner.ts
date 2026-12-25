@@ -255,6 +255,7 @@ export function runProjectTestWithEngine(
     const targets = new Map(scene.parts.map(p => [p.id, p]))
     for (const action of actions) {
       if (testTiming().first_step(action.at, hz) >= steps) throw new Error('Recorded action falls after the last simulated step')
+      if (action.type === 'cameraResult') throw new Error('A cameraResult action needs a scene without JavaScript parts')
       if ('partId' in action) {
         const part = targets.get(action.partId)
         if (!part || !isCargoPart(part)) throw new Error('Missing cargo for recorded action on ' + action.partId)

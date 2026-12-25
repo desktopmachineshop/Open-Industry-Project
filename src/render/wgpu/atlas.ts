@@ -251,6 +251,26 @@ export class Atlas implements Textures {
     return t
   }
 
+  code(text: string) {
+    const key = 'code|' + text
+    const known = this.sources.get(key)?.deref()
+    if (known) return known
+    const t = this.allocate(key)
+    const done = isSpeculativeWarm() ? undefined : beginAssetLoad()
+    const job = import('../scene/codeLabel').then(({ codeCanvas }) => {
+      if (this.signal.aborted) return
+      this.canvases.set(t, codeCanvas(text, SIZE))
+      this.invalidate()
+    }).catch(error => {
+      if (!this.signal.aborted) console.warn('No label for code', text.slice(0, 100), error)
+    }).finally(() => {
+      this.pending.delete(job)
+      done?.()
+    })
+    this.pending.add(job)
+    return t
+  }
+
   /** Live labels reuse their layer while the displayed text changes. */
   paint(key: string, canvas: HTMLCanvasElement) {
     const t = this.sources.get(key)?.deref() ?? this.allocate(key)

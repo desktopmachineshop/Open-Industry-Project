@@ -5,6 +5,7 @@ import { column, fromTRS, ident, times } from '../../core/geometry/affine'
 import { quatToYXZ } from '../../core/math'
 import { bagRestPositions, PARCEL_VERTICES } from '../../core/parcelMesh'
 import type { PartPackage } from '../../core/parts/partPackage'
+import { codeLabelSize } from '../../core/vision/codeLabel'
 import { getPackage, registryRevision } from '../../core/parts/partRegistry'
 import type { Vec3, Quat } from '../../core/rig/rigPose'
 import type { BoxPick } from '../api'
@@ -14,6 +15,7 @@ import { toteMesh } from '../parts/toteMesh'
 import { BagMesh } from './bagMesh'
 import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, POLYBAG_TEXTURES } from './cargoTextures'
 import { Film } from './film'
+import { quad } from './labels'
 import { mesh, ParcelMesh, type Mesh } from './mesh'
 import type { Target } from './piece'
 import { product, type Product, type ProductPiece } from './product'
@@ -40,7 +42,7 @@ class Body {
 
   constructor(readonly id: number, readonly partId: string | null, readonly kind: number, public tint: Vec3,
     readonly size: Vec3, readonly shape: string | null, readonly soft: boolean, public seen: number,
-    public row: number, private live: LivePoses, model: number[], rotation: Quat) {
+    public row: number, private live: LivePoses, model: number[], rotation: Quat, readonly label: string | null) {
     this.base = model
     this.orientation = rotation
   }
@@ -323,6 +325,16 @@ export class Cargo {
     const item = this.table.add(target, geometry, surface, local, true, b)
     this.tint(item, b.tint)
     b.slots.push({ item, local, tinted: true })
+    if (b.label !== null) this.print(b, target, b.label)
+  }
+
+  /** Stick the code's label on the middle of the top face, a hair above it so the two never flicker. */
+  private print(b: Body, target: Target, code: string) {
+    const layer = this.templates.textures.code?.(code)
+    if (layer === undefined) return
+    const side = codeLabelSize(b.size[0], b.size[2])
+    const local = fromTRS([0, b.size[1] / 2 + 0.001, 0], [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], [side, side, 1])
+    b.slots.push({ item: this.table.add(target, quad, finish(0xffffff, FRONT | RECEIVE, 1, layer), local, true, b), local, tinted: false })
   }
 
   private report(error: unknown) {
@@ -332,13 +344,13 @@ export class Cargo {
   /** Recordings may reuse their transfer buffers and do not publish dirty rows.
    * Compare against the owned poses and fall through on any change to the body layout. */
   private poseChanges(frame: BoxFrame) {
-    const { count, ids, partIds, kinds, shapes, halfExtents: half } = frame
+    const { count, ids, partIds, kinds, shapes, labels, halfExtents: half } = frame
     if (this.moved.length < count) this.moved = new Uint32Array(count)
     let n = 0
     for (let i = 0; i < count; i++) {
       const b = this.ordered[i]!, t = 3 * i
       if (b.id !== ids[i] || b.soft || b.kind !== kinds[i] || b.partId !== (partIds[i] ?? null) ||
-          b.shape !== (shapes?.[i] ?? null) || (b.kind === CARGO_KIND_PART && b.shape && b.ref !== frame.shapeRefs?.[b.shape]) ||
+          b.shape !== (shapes?.[i] ?? null) || b.label !== (labels?.[i] ?? null) || (b.kind === CARGO_KIND_PART && b.shape && b.ref !== frame.shapeRefs?.[b.shape]) ||
           b.size[0] !== 2 * half[t]! || b.size[1] !== 2 * half[t + 1]! || b.size[2] !== 2 * half[t + 2]! ||
           !sameTint(b, frame, t)) return
       if (!b.matches(frame, i)) this.moved[n++] = i
@@ -401,6 +413,7 @@ export class Cargo {
     if (stable && published && published.ids === frame.ids && published.halfExtents === frame.halfExtents &&
         published.kinds === frame.kinds && published.colors === frame.colors && published.partIds === frame.partIds &&
         published.shapes === frame.shapes && published.shapeRefs === frame.shapeRefs &&
+        published.labels === frame.labels &&
         this.sameShells(published, frame)) {
       if (frame.deformations) for (const { id, positions } of frame.deformations) {
         this.table.deform(this.bodies.get(id)!.slots[0]!.item, positions)
@@ -443,7 +456,7 @@ export class Cargo {
     const { positions: p, halfExtents: half, quats: q } = frame
     for (let i = 0; i < frame.count; i++) {
       const id = frame.ids[i]!, partId = frame.partIds[i] ?? null, kind = frame.kinds[i]!
-      const t = 3 * i, r = 4 * i, shape = frame.shapes?.[i] ?? null
+      const t = 3 * i, r = 4 * i, shape = frame.shapes?.[i] ?? null, label = frame.labels?.[i] ?? null
       const sx = half[t]! * 2, sy = half[t + 1]! * 2, sz = half[t + 2]! * 2
       const prior = this.ordered[i]
       let b = prior?.id === id ? prior : this.bodies.get(id)
@@ -451,7 +464,7 @@ export class Cargo {
       const ref = shape && kind === CARGO_KIND_PART ? frame.shapeRefs?.[shape] : undefined
       const replaced = b && kind === CARGO_KIND_PART && ((libraryChanged && b.pkg !== (ref && getPackage(ref.packageId))) ||
         (b.ref !== ref && JSON.stringify(b.ref) !== JSON.stringify(ref)))
-      if (b && (replaced || b.kind !== kind || b.partId !== partId || b.shape !== shape || !!deformation !== b.soft ||
+      if (b && (replaced || b.kind !== kind || b.partId !== partId || b.shape !== shape || b.label !== label || !!deformation !== b.soft ||
           (b.painted && !sameTint(b, frame, t)) ||
           (!deformation && (sx !== b.size[0] || sy !== b.size[1] || sz !== b.size[2])))) {
         this.release(b)
@@ -477,7 +490,7 @@ export class Cargo {
       if (!b) {
         const rotation: Quat = [q[r]!, q[r + 1]!, q[r + 2]!, q[r + 3]!]
         const model = fromTRS([p[t]!, p[t + 1]!, p[t + 2]!], rotation)
-        b = new Body(id, partId, kind, tint, [sx, sy, sz], shape, !!deformation, seen, i, this.live, model, rotation)
+        b = new Body(id, partId, kind, tint, [sx, sy, sz], shape, !!deformation, seen, i, this.live, model, rotation, label)
         if (partId) this.owners = undefined
         this.bodies.set(id, b)
         this.create(b, ref, deformation, kind === CARGO_KIND_BOX && !!shape && isBag(frame.shapeRefs?.[shape]))

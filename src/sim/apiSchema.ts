@@ -110,7 +110,11 @@ const scheduled = {
   holdBody: { partId: id, held: flag },
   setHoldTarget: { partId: id, position: tuple(3), rotationY: number },
   setPilotBody: { position: { ...tuple(3), type: ['array', 'null'] } },
-} satisfies Record<TestAction['type'], Fields>
+} satisfies Record<Exclude<TestAction['type'], 'cameraResult'>, Fields>
+const picture = {
+  reads: list(str), boxes: count(0, 65535),
+  box: shape({ x: number, y: number, angle: number, length: number, width: number, height: number, label: str }),
+}
 function actions<T extends string>(fields: Record<T, Fields>, extra: Fields = {}) {
   return Object.fromEntries(Object.entries<Fields>(fields).map(([key, args]) => [key, shape({ ...extra, ...args })])) as Record<T, Field>
 }
@@ -125,7 +129,10 @@ const faultModes: Field = { enum: ['off', 'hold'] }
 const events = {
   inputs: list(shape({ tag: id, at: time, value: operand })),
   uses: list(shape({ part: id, at: time }, { link: id })),
-  actions: list(choices('type', actions(scheduled, { at: time }))),
+  actions: list(choices('type', {
+    ...actions(scheduled, { at: time }),
+    cameraResult: shape({ at: time, partId: id, taken: time }, picture),
+  })),
   faults: list(choices('kind', {
     sensorStuck: shape({ at: time, part: id, value: flag }, { until: time, param: id }),
     actuatorDead: shape({ at: time, part: id }, { until: time, param: id }),
@@ -155,6 +162,7 @@ const input = choices('type', {
   rebindProgram: shape({ wired: shape({ inputs: list(id), outputs: list(id) }) }, { controller: id }),
   applyProgram: shape({ source: id }, { warm: flag }),
   fieldInput: shape({ name: id, value }),
+  cameraResult: shape({ partId: id, taken: time }, picture),
   setScanPeriod: shape({ periodSec: { type: 'number', minimum: Number.MIN_VALUE } }),
   reloadPackage: shape({ pkg: shape({ id, behavior: oipSource }) }),
 } satisfies Record<CoreInput['type'], Field>)

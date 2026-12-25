@@ -242,7 +242,8 @@ impl Instance {
                 })
             }
             Some(
-                "usePart" | "dispense" | "setTags" | "setDrivenTags" | "moveBody" | "freezeBody",
+                "usePart" | "dispense" | "setTags" | "setDrivenTags" | "moveBody" | "freezeBody"
+                | "cameraResult",
             ) if self.world.control(input)? => Ok(()),
             _ => Err("Unsupported project input".into()),
         }

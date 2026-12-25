@@ -38,6 +38,7 @@ import { ResizeCorner, ResizeGutter, type ResizeTrack } from './components/Resiz
 import { SceneTree } from './components/SceneTree'
 import { PlcPanel } from './components/plc/PlcPanel'
 import type { SettingsTab } from './components/SettingsOverlay'
+import { visionCameras } from './vision/visionSession'
 import { FolderLinkBannerHost } from './components/FolderLinkBannerHost'
 import { beginFolderLink, restoreFolderLink, saveProjectToFolderHandle, unlinkProjectFolder } from './project/projectFolderLink'
 import { resolveFolderConflict, restoreFolderSync, syncFolderNow, syncedFolderPath } from './project/projectFolderSync'
@@ -140,6 +141,7 @@ const AssignControllerDialog = lazy(() => import('./components/plc/AssignControl
 // A blank project has no PLC to warm up. The first attach reads the starter's declarations.
 const MachineDialog = lazy(() => Promise.all([import('./components/plc/MachineDialog'), prepareProgramCompiler()]).then(([m]) => m))
 const MachinePortOverlay = lazy(() => import('./components/MachinePortOverlay'))
+const CameraViews = lazy(() => import('./components/CameraViews'))
 // Settings and the test results are opened on demand too; lazy, they kept the eager-JS budget (scripts/lib/eager-js.mjs)
 // from a raise when the flow-facts and rig-gizmo work grew the first frame
 const PresentOverlay = lazy(() => import('./components/PresentOverlay').then((m) => ({ default: m.PresentOverlay })))
@@ -465,7 +467,7 @@ function nullView(): IRenderView {
     setPilotAvatars() {},
     showRotationFeedback() {},
     getStats: () => ({ drawCalls: 0, drawPath: null, triangles: 0, cpuMs: 0, cpuTotalMs: 0, frames: 0, submittedFrames: 0, gpuMs: null, gpuTotalMs: null, gpuFrames: 0, refreshMs: null, missedFrames: 0, backend: 'WebGL', matrixLiveParts: 0, textures: 0, geometries: 0 }),
-    cameraFeeds: { list: () => [], capture: () => Promise.resolve(null) },
+    cameraFeeds: { list: () => [], lens: () => null, capture: () => Promise.resolve(null) },
     dispose() {},
   }
 }
@@ -1430,6 +1432,11 @@ export function App({ store, sim, ctrlRef }: AppProps) {
         {/* the scene's own notes - visible in pilot mode too, since walking the plant and reading the
             labels is half of what they are for */}
         <AnnotationOverlay store={store} view={view} controller={controller} show={state.showNotes} />
+        {view && controller && state.showCameras && !presenting && !state.packageEdit && visionCameras(state.scene.parts).length > 0 && (
+          <Suspense fallback={null}>
+            <CameraViews store={store} state={state} view={view} controller={controller} />
+          </Suspense>
+        )}
         {view && selectedMachine && !state.running && !presenting && state.mode !== 'pilot' && !state.packageEdit && !state.liveFollowing && (
           <Suspense fallback={null}>
             <MachinePortOverlay store={store} view={view} program={selectedMachine} parts={state.scene.parts} />

@@ -115,5 +115,7 @@ export interface Textures {
   readonly font?: Font
   map(source: Source, selection?: 'roughness' | SheetTile): Layer
   pattern(spec: PartPattern): Layer
+  /** the QR code of a text, white until the encoder has loaded */
+  code?(text: string): Layer
   embedded(key: string, image: { mime: string; bytes: Uint8Array<ArrayBuffer> }): Layer
 }

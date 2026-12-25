@@ -24,6 +24,11 @@ enum Command<'a> {
         part_id: &'a str,
         link: &'a str,
     },
+    CameraResult {
+        part_id: &'a str,
+        #[serde(flatten)]
+        picture: crate::devices::Picture,
+    },
     Adopt {
         body_id: u32,
         part_id: &'a str,
@@ -158,7 +163,7 @@ impl World {
             // Preserve guided motion for these inputs, including during seek.
             match &command {
                 Other => return Ok(false),
-                SetTags { .. } | UsePart { .. } | Dispense { .. } => {
+                SetTags { .. } | UsePart { .. } | Dispense { .. } | CameraResult { .. } => {
                     return self.apply_control(command);
                 }
                 SetDrivenTags { tags } => {
@@ -214,6 +219,7 @@ impl World {
                     return Err(format!("No magazine \"{link}\" on part \"{part_id}\""));
                 }
             }
+            CameraResult { part_id, picture } => self.camera_result(part_id, picture),
             SetTags { tags } => {
                 if tags
                     .values()

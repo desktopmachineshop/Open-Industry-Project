@@ -91,7 +91,7 @@ export class Session {
   readonly warehouse: Warehouse
   readonly atlas: Atlas
   readonly queries: Queries
-  readonly feeds: Pick<Feeds, 'sync' | 'list' | 'capture'>
+  readonly feeds: Pick<Feeds, 'sync' | 'list' | 'capture' | 'lens'>
   readonly navigation: Navigation
   readonly tools: Annotations
   readonly walk: Walk

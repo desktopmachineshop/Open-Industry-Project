@@ -125,7 +125,8 @@ are omitted. The first PLC scan follows the parts' first step.
 `input` takes one typed command under `input` and applies it at the current
 boundary. Both backends accept `usePart`, `dispense`, `setDrivenTags`, `setTags`, `forceTag`, `setForces`,
 `writePlcVars`, `controlMachinePlc`, `setScanPeriod`, `rebindProgram`, `applyProgram`,
-`freezeBody` and `moveBody` on supported layouts. A failed simulation step requires a new
+`freezeBody` and `moveBody` on supported layouts. The linked backend also accepts `cameraResult`, a Vision
+Camera's reading, because a run without a view has no picture. A failed simulation step requires a new
 run or a restore.
 
 For an external controller, `setDrivenTags` supplies the complete list of
