@@ -587,7 +587,37 @@ export interface RigCamera {
     depthParam?: string;
     /** Number param that overrides `noise`. */
     noiseParam?: string;
+    /** Colour only: the exposure time in microseconds (10 to 1000000). 10000, the default, is as bright as the 3D view. */
+    exposureUs?: number;
+    /** Colour only: gain in dB (0 to 48). Defaults to 0. */
+    gainDb?: number;
+    /** Colour only: brightness added to every pixel, in percent of white (0 to 25). Defaults to 0. */
+    blackLevel?: number;
+    /** Colour only: the exponent applied to the picture's values (0.1 to 4). Defaults to 1. */
+    gamma?: number;
+    /** Mirror the picture left to right, and top to bottom. */
+    reverseX?: boolean;
+    reverseY?: boolean;
+    /** On a GigE Vision network: how pixels are sent, until a client chooses another format. Defaults to Mono8. */
+    pixelFormat?: CameraPixelFormat;
+    /** On a GigE Vision network: wait for a software trigger before each picture. */
+    trigger?: boolean;
+    exposureParam?: string;
+    gainParam?: string;
+    blackLevelParam?: string;
+    gammaParam?: string;
+    /** Boolean params that override `reverseX`, `reverseY` and `trigger`. */
+    reverseXParam?: string;
+    reverseYParam?: string;
+    triggerParam?: string;
+    /** Enum param that overrides `pixelFormat`. Its values are the names of the formats. */
+    pixelFormatParam?: string;
+    /** The BOOL input whose rising edge is the camera's trigger while a tag is bound to it, and not a software trigger. */
+    triggerTagParam?: string;
 }
+
+/** The pixel formats of a colour camera, by their GenICam names. */
+export type CameraPixelFormat = 'Mono8' | 'Mono10' | 'Mono12' | 'Mono16' | 'BayerRG8' | 'RGB8' | 'BGR8';
 
 /** One sub-part of a multi-body rig: a shape at a local transform under an optional parent link. */
 export interface RigLink {

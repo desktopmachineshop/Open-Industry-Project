@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ScanHistory } from './scanHistory'
+import { ScanHistory, scansOf } from './scanHistory'
 
 it('indexes independent controller releases in time order and clips each selection separately', () => {
   const history = new ScanHistory()
@@ -37,4 +37,11 @@ it('keeps nonfinite PLC values and signed zero through JSON and bounds replaceme
   const clip = JSON.parse(JSON.stringify(history.clip(9.01, 10)))
   expect(clip.ranges[0]).toMatchObject({ initial: { f: { real: '-0' } },
     changes: [[9.1, 1, 'f', { real: 'NaN' }], [9.2, 2, 'f', { real: 'Infinity' }]] })
+})
+
+it('takes the part of an update that is about some names', () => {
+  const changes = [{ t: 1, scan: 1, tag: 'A', value: 2 }, { t: 1, scan: 1, tag: 'B', value: 3 }]
+  expect(scansOf({ from: 0, to: 1, initial: { A: 1, B: 1 }, missing: ['C', 'D'], changes }, ['A', 'C']))
+    .toEqual({ from: 0, to: 1, initial: { A: 1 }, missing: ['C'], changes: [changes[0]] })
+  expect(scansOf({ from: 0, to: 1, changes }, ['B'])).toEqual({ from: 0, to: 1, changes: [changes[1]] })
 })

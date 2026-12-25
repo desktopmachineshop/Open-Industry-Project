@@ -73,6 +73,8 @@ import { ViewportToolbar } from './components/ViewportToolbar'
 import { GuardOpeningsBanner } from './components/GuardOpeningsBanner'
 import { EditorController } from './controller'
 import { connectDesktopAgent } from './agent/desktopAgent'
+import { connectGigeCameras, localMemory, requestGigeReveal } from './links/gigeCamera'
+import { showCameraNotice } from './links/cameraNotices'
 import { connectLiveLink, liveCameras } from './links/liveLink'
 import { dismissMouse3dNotice, startMouse3d } from './mouse3d/lazyStart'
 import type { AgentSession } from './agent/agentSession'
@@ -468,7 +470,7 @@ function nullView(): IRenderView {
     setPilotAvatars() {},
     showRotationFeedback() {},
     getStats: () => ({ drawCalls: 0, drawPath: null, triangles: 0, cpuMs: 0, cpuTotalMs: 0, frames: 0, submittedFrames: 0, gpuMs: null, gpuTotalMs: null, gpuFrames: 0, refreshMs: null, missedFrames: 0, backend: 'WebGL', matrixLiveParts: 0, textures: 0, geometries: 0 }),
-    cameraFeeds: { list: () => [], lens: () => null, capture: () => Promise.resolve(null) },
+    cameraFeeds: { list: () => [], lens: () => null, capture: () => Promise.resolve(null), send: () => Promise.resolve(false) },
     dispose() {},
   }
 }
@@ -1025,6 +1027,16 @@ export function App({ store, sim, ctrlRef }: AppProps) {
       // Desktop only: serve the agent tools to the shell's MCP server (agent/desktopAgent.ts, docs/agent-tools.md)
       const stopAgent = connectDesktopAgent(store, ctrl, setAgentSession)
       const stopLiveLink = connectLiveLink(() => ctrl.liveSource(), ctrl.liveChanges(), liveCameras(v.cameraFeeds, () => ctrl.liveSource().state.time))
+      const stopGigeCameras = connectGigeCameras({
+        feeds: v.cameraFeeds,
+        nameOf: (id) => store.getState().scene.parts.find((p) => p.id === id)?.name ?? id,
+        loading: () => v.heldParts() > 0 || assetsBusy(),
+        project: () => tabWatchListKey(store.getState().projectName, store.getState().collab),
+        memory: localMemory,
+        onTags: (tags, listener) => ctrl.followTags(tags, listener),
+        onNotice: (notice) => showCameraNotice(store, notice),
+        now: () => performance.now(),
+      })
       const stopMouse3d = startMouse3d({ store, view: v, runCommand })
       if (import.meta.env.DEV || new URLSearchParams(location.search).has('hook')) {
         const hook = (window.__oip ??= {})
@@ -1141,6 +1153,7 @@ export function App({ store, sim, ctrlRef }: AppProps) {
         pkgSource?.disconnect()
         stopAgent()
         stopLiveLink()
+        stopGigeCameras()
         stopMouse3d()
         stopOpenRequests()
         stopFileOpens()
@@ -1709,6 +1722,15 @@ export function App({ store, sim, ctrlRef }: AppProps) {
           onAction={(command) => runCommand(command)}
           testId="save-notice"
           tone="info"
+        />
+        <NoticeToast
+          notice={state.cameraNotice}
+          onDismiss={() => store.dismissCameraNotice()}
+          onAction={(command) => {
+            requestGigeReveal()
+            runCommand(command)
+          }}
+          testId="camera-notice"
         />
         <NoticeToast
           notice={state.mouse3dNotice}

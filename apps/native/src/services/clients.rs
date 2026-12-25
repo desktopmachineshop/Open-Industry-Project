@@ -154,7 +154,10 @@ impl Page {
         let (call, options) = (data["call"].as_str().unwrap_or("").to_string(), data["options"].clone());
         let answer = data["n"].clone();
         let link = options.get("link").map_or(Some(0), Value::as_u64);
-        let last = if op == "opcuaServer" { BROWSE_LINK - 1 } else { BROWSE_LINK };
+        let last = match op {
+            "opcuaServer" => BROWSE_LINK - 1,
+            _ => BROWSE_LINK,
+        };
         let Some(link) = link.filter(|n| *n <= last) else {
             self.emit("answer", json!({"n":answer,"value":error("not a link number (0-31)")}));
             return Value::Null;

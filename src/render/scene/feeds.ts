@@ -1,12 +1,15 @@
 import { column, plus, unit } from '../../core/geometry/affine'
 import { cameraId, focalPx, resolveCamera } from '../../core/parts/partCamera'
 import type { Lens } from '../../core/vision/lens'
-import type { CameraFeedInfo, CameraFrame } from '../api'
+import type { CameraFeedInfo, CameraFrame, PictureTicket } from '../api'
 import type { Factory } from './factory'
 import { poseOf, Projection } from './projection'
 
 type Capture = (view: Float32Array, width: number, height: number) => Promise<Uint8Array<ArrayBuffer>>
 type CaptureDepth = (view: Float32Array, width: number, height: number, far: number, noise: number, seed: number) => Promise<Uint16Array<ArrayBuffer>>
+type Send = (view: Float32Array, width: number, height: number, to: PictureTicket, depth: { far: number; noise: number; seed: number } | undefined) => Promise<void>
+
+const seed = () => (Math.random() * 0xffffffff) >>> 0
 
 const copyOf = (f: CameraFrame | null): CameraFrame | null =>
   f && ('mm' in f ? { ...f, mm: f.mm.slice() } : { ...f, rgba: f.rgba.slice() })
@@ -17,7 +20,7 @@ export class Feeds {
   private cameras = new Map<string, CameraFeedInfo>()
   private parts = new Map<string, string[]>()
 
-  constructor(private factory: Factory, private read: Capture, private readDepth: CaptureDepth) {}
+  constructor(private factory: Factory, private read: Capture, private readDepth: CaptureDepth, private forward: Send) {}
 
   sync(ids: Iterable<string>) {
     for (const partId of ids) {
@@ -67,7 +70,7 @@ export class Feeds {
     const { width, height, far, noise } = camera
     const { matrix, lens } = aim
     const promise = (depth
-      ? this.readDepth(matrix, width, height, far, noise, (Math.random() * 0xffffffff) >>> 0)
+      ? this.readDepth(matrix, width, height, far, noise, seed())
           .then((mm): CameraFrame | null => this.cameras.get(id) === camera ? { camera, lens, mm } : null)
       : this.read(matrix, width, height)
           .then((rgba): CameraFrame | null => this.cameras.get(id) === camera ? { camera, lens, rgba } : null)
@@ -75,5 +78,15 @@ export class Feeds {
     this.pending.set(key, promise)
     // The first asker gets the original a turn later, when the copies have been made.
     return promise.then((frame) => frame)
+  }
+
+  /** Several of one camera can be on their way at a time, each as the scene is when it is asked for. */
+  async send(id: string, to: PictureTicket): Promise<boolean> {
+    const camera = this.cameras.get(id)
+    const aim = this.aim(camera)
+    if (!camera || !aim) return false
+    const { width, height, far, depth, noise } = camera
+    await this.forward(aim.matrix, width, height, to, depth ? { far, noise, seed: seed() } : undefined)
+    return true
   }
 }

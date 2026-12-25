@@ -787,6 +787,10 @@ fn run(sandbox: *mut u8) -> Result<i32> {
 pub extern "C" fn RunWinMain(
     _instance: *mut c_void, _cmd: *mut u16, _show: i32, sandbox: *mut u8, _version: *mut c_void,
 ) -> i32 {
+    // Started again as an administrator, only to add addresses for the network cameras.
+    if let Some(code) = oip_gige::addresses::helper() {
+        return code;
+    }
     match run(sandbox) {
         Ok(code) => code,
         Err(error) => {

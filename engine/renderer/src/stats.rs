@@ -53,9 +53,10 @@ impl Renderer {
         let mask = self.tools.as_ref().is_some_and(|t| t.mask_allocated());
         self.targets.texture_bytes(self.scene.samples)
             + self
-                .feed
-                .as_ref()
-                .map_or(0, |f| f.texture_bytes(self.scene.samples))
+                .feeds
+                .iter()
+                .map(|f| f.texture_bytes(self.scene.samples))
+                .sum::<u64>()
             + self.depth.as_ref().map_or(0, |d| d.texture_bytes())
             + self.assets.floor.as_ref().map_or(0, |f| f.texture_bytes())
             + mask as u64 * self.targets.size.width as u64 * self.targets.size.height as u64 * 4

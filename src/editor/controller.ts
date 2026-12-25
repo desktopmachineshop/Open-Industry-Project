@@ -266,7 +266,7 @@ export class EditorController {
       this.store.revealPanel('events')
     }
     sim.onTagChanges = (changes) => this.recording.acceptTags(changes)
-    sim.onScanChanges = delta => this.recording.history.scans.accept(delta)
+    sim.onScanChanges = delta => this.recording.acceptScans(delta)
     sim.onRewound = (to, sync) => rewindOps.rewound(this, to, sync)
     sim.onReplayCut = () => this.recording.replayCut()
     sim.onFrame = (frame) => {
@@ -882,6 +882,11 @@ export class EditorController {
   /** Whether a force on `key` is held through the scans (controller/program.ts forceHolds). */
   forceHolds(key: string): boolean {
     return programOps.forceHolds(this.program, key)
+  }
+
+  /** Hear every change of these tags in a run (controller/tagFollowers.ts). */
+  followTags(...args: Parameters<RunRecording['followTags']>): () => void {
+    return this.recording.followTags(...args)
   }
 
   /** What a client of the live link may change, when the person allows it (links/liveLink.ts). */

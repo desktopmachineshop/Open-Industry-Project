@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import { partDisplayName } from '../../../core/parts/partDisplayName'
 import { getPackage } from '../../../core/parts/partRegistry'
@@ -6,9 +6,10 @@ import { cameraId, resolveCamera } from '../../../core/parts/partCamera'
 import type { PartInstance } from '../../../core/types'
 import { rtspAddress } from '../../links/liveCameras'
 import { liveLinkApi, onLiveLinkReveal, takeLiveLinkReveal, type LiveLinkState } from '../../links/liveLink'
+import { gigeApi, gigeCameras, onGigeReveal, takeGigeReveal, type GigeAdapter, type GigeCameraSession, type GigeCameraState, type GigeOptions } from '../../links/gigeCamera'
 import { agentDoorApi, onAgentDoorReveal, takeAgentDoorReveal, type AgentDoorState } from '../../agent/desktopAgent'
 import { defineMessages, t } from '../../../core/i18n'
-import { CopyButton, Group, Row, SM, Switch, useRevealRequest } from './shared'
+import { CopyButton, Group, keepKeys, Row, SM, Switch, useRevealRequest } from './shared'
 
 const M = defineMessages('settings', {
   liveLink: 'Live link',
@@ -43,6 +44,41 @@ const M = defineMessages('settings', {
   liveLoadHint: 'put a compiled program in the project, as PLC > Load Compiled Program does',
   liveLinkCouldNotStart: 'The live link could not start: {error}',
   liveLinkNotStarted: 'off this time: {error}. Turn it on to try again.',
+  gige: 'Network cameras',
+  gigeOn: 'Put cameras of the scene on the network',
+  gigeOnHint: 'vision software finds them as GigE Vision cameras. Programs on that network can see their pictures without a password. They stay on for every project, also after a restart, until you turn them off here. The Inspector has their resolution, frame rate, exposure and other settings.',
+  gigeNoCameras: 'on, and the scene has no camera to show. A Vision Camera joins as soon as you add it.',
+  gigeAdapter: 'Network adapter',
+  gigeAdapterHint: 'the one that is connected to the vision software',
+  gigeAdapterAway: '{ip} (not connected)',
+  gigeAddresses: 'Addresses',
+  gigeShared: 'One address for all cameras',
+  gigeSeparate: 'An address for each camera',
+  gigeSharedHint: 'one device with a stream for each camera. It needs no administrator, but some vision software opens only the first stream.',
+  gigeSeparateHint: 'each camera is a device, which suits all vision software. The system asks for an administrator to lend the adapter the addresses it lacks, until the cameras are turned off or the app closes.',
+  gigeFirst: 'First extra address',
+  gigeFirstHint: 'leave it empty to use addresses that nothing answers at. Ask who runs the network which ones are reserved, since a device that is switched off does not answer.',
+  gigeFirstAny: 'automatic',
+  gigeLacking: { one: 'A camera needs an address', other: '{n} cameras need an address' },
+  gigeLackingHint: 'the network adapter has too few. The system asks for an administrator to add more.',
+  gigeAdd: 'Add addresses',
+  gigeAsking: 'Waiting for the system',
+  gigeSoftware: 'Vision software',
+  gigeSearched: { one: '{ip} looked for cameras {n} second ago. No program is connected to one.', other: '{ip} looked for cameras {n} seconds ago. No program is connected to one.' },
+  gigeNotSearched: 'nothing has looked for cameras yet. If your vision software does not find them, check that it uses the same network and that no firewall blocks UDP port 3956 on either side.',
+  gigeIncluded: 'included when you turn the cameras on',
+  gigeLeftOut: 'left out',
+  gigeOpening: 'starting',
+  gigeNoAddress: 'not on the network, since it has no address',
+  gigeAt: 'stream {n} of {address}',
+  gigeWaiting: '{where}, waiting for vision software',
+  gigeConnected: '{where}, connected to {client}',
+  gigeStreaming: '{where}, sending to {client}: {frames} pictures',
+  gigeRate: '{where}, sending to {client}: {fps} of {target} pictures a second',
+  gigeSlow: 'Too slow: {status}. Lower the resolution or the frame rate, or turn cameras off.',
+  gigeResent: { one: '{status}. {n} packet was lost and sent again.', other: '{status}. {n} packets were lost and sent again.' },
+  gigeChanged: '{status}. The last change takes effect when {client} disconnects.',
+  gigeProblem: '{where}, the last picture was not sent: {error}',
   agentConnections: 'Agent connections',
   allowAgents: 'Allow AI agents to connect',
   allowAgentsHint: 'lets an AI agent on this computer edit and run the open project. Any program on this computer can connect while it is on.',
@@ -57,7 +93,7 @@ const LIVE_KIND_TAG = { write: M.liveTagWrite, force: M.liveTagForce, control: M
 
 /** Whether this shell offers either connection. The browser offers neither, so it shows no Connections category. */
 export function hasConnections(): boolean {
-  return agentDoorApi() !== null || liveLinkApi() !== null
+  return agentDoorApi() !== null || liveLinkApi() !== null || gigeApi() !== null
 }
 
 /**
@@ -247,11 +283,129 @@ function LiveLinkGroup({ parts }: { parts: readonly PartInstance[] }): ReactElem
   )
 }
 
+/** What a network camera does, in a line. */
+function gigeStatus(c: GigeCameraState): string {
+  const { client, fps, target, resent } = c
+  if (c.without) return t(M.gigeNoAddress)
+  if (!c.address) return t(M.gigeOpening)
+  const where = c.stream === null ? c.address : t(M.gigeAt, { n: c.stream, address: c.address })
+  if (!client) return t(M.gigeWaiting, { where })
+  let status = t(M.gigeConnected, { where, client })
+  if (c.problem) status = t(M.gigeProblem, { where, error: c.problem })
+  else if (c.streaming && (fps === null || target === null)) status = t(M.gigeStreaming, { where, client, frames: c.frames })
+  else if (c.streaming) status = t(M.gigeRate, { where, client, fps: fps!.toFixed(1), target: target!.toFixed(1) })
+  if (c.slow) return t(M.gigeSlow, { status })
+  if (c.changed) return t(M.gigeChanged, { status, client })
+  return resent > 0 ? t(M.gigeResent, { count: resent, n: resent, status }) : status
+}
+
+/** Cameras of the scene as GigE Vision devices (docs/native-services.md, "Network cameras"). Desktop only. The shell
+ *  asks the person before it opens the port. */
+function NetworkCamerasGroup({ session }: { session: GigeCameraSession }): ReactElement {
+  const { on, options, cameras, error, problem, asking, refused, searched } = useSyncExternalStore(session.subscribe, session.state)
+  const [adapters, setAdapters] = useState<GigeAdapter[] | null>(null)
+  const [failed, setFailed] = useState('')
+  const [first, setFirst] = useState(options.first)
+  const ref = useRevealRequest('connections', takeGigeReveal, onGigeReveal, true)
+  // The adapters are read again when the cameras have trouble with theirs.
+  useEffect(() => {
+    let live = true
+    session
+      .adapters()
+      .then(({ adapters: found = [], error: e = '' }) => {
+        if (!live) return
+        setAdapters(found)
+        setFailed(e)
+      })
+      .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : String(e)))
+    return () => {
+      live = false
+    }
+  }, [session, problem, options.adapter])
+  const there = adapters?.some((a) => a.ip === options.adapter) ?? true
+  // A choice that is not connected stays while the cameras are on, since they wait for it.
+  const adapter = there || on ? options.adapter || (adapters?.[0]?.ip ?? '') : (adapters?.[0]?.ip ?? '')
+  const wrong = error || (on ? problem : failed)
+  const lacking = cameras.filter((c) => c.without).length
+  const change = (next: Partial<GigeOptions>): void => {
+    const all = { ...options, adapter, ...next }
+    if (on) void session.start(all)
+    else session.choose(all)
+  }
+  const keepFirst = (): void => {
+    if (first.trim() !== options.first) session.choose({ ...options, first: first.trim() })
+  }
+  return (
+    <Group title={t(M.gige)} testId="settings-gige" sectionRef={ref}>
+      <Row label={t(M.gigeOn)} hint={wrong || t(on && cameras.length === 0 ? M.gigeNoCameras : M.gigeOnHint)} warn={wrong !== ''}>
+        <Switch testId="setting-gige" checked={on} disabled={!on && !adapter} onChange={(yes) => (yes ? void session.start({ ...options, adapter }) : session.stop())} />
+      </Row>
+      <Row label={t(M.gigeAdapter)} hint={t(M.gigeAdapterHint)}>
+        <select className="setting-select" data-testid="setting-gige-adapter" value={adapter} onChange={(e) => change({ adapter: e.target.value })}>
+          {adapters?.map((a) => (
+            <option key={a.ip} value={a.ip}>
+              {`${a.name} (${a.ip})`}
+            </option>
+          ))}
+          {!there && on && <option value={adapter}>{t(M.gigeAdapterAway, { ip: adapter })}</option>}
+        </select>
+      </Row>
+      {(cameras.length > 1 || options.separate) && (
+        <Row label={t(M.gigeAddresses)} hint={t(options.separate ? M.gigeSeparateHint : M.gigeSharedHint)}>
+          <select
+            className="setting-select"
+            data-testid="setting-gige-addresses"
+            value={options.separate ? 'separate' : 'shared'}
+            onChange={(e) => change({ separate: e.target.value === 'separate' })}
+          >
+            <option value="shared">{t(M.gigeShared)}</option>
+            <option value="separate">{t(M.gigeSeparate)}</option>
+          </select>
+        </Row>
+      )}
+      {options.separate && (
+        <Row label={t(M.gigeFirst)} hint={t(M.gigeFirstHint)}>
+          <input
+            className="setting-input"
+            data-testid="setting-gige-first"
+            type="text"
+            maxLength={15}
+            placeholder={t(M.gigeFirstAny)}
+            value={first}
+            onChange={(e) => setFirst(e.target.value)}
+            onBlur={keepFirst}
+            onKeyDown={keepKeys}
+          />
+        </Row>
+      )}
+      {lacking > 0 && (
+        <Row label={t(M.gigeLacking, { count: lacking, n: lacking })} hint={refused || t(M.gigeLackingHint)} warn>
+          <button type="button" className="setting-button" data-testid="setting-gige-lend" disabled={asking} onClick={() => void session.lend()}>
+            {t(asking ? M.gigeAsking : M.gigeAdd)}
+          </button>
+        </Row>
+      )}
+      {on && !problem && cameras.some((c) => c.address) && cameras.every((c) => !c.client) && (
+        <Row label={t(M.gigeSoftware)} hint={searched ? t(M.gigeSearched, { count: searched.seconds, n: searched.seconds, ip: searched.ip }) : t(M.gigeNotSearched)}>
+          <></>
+        </Row>
+      )}
+      {cameras.map((c) => (
+        <Row key={c.id} label={c.name} hint={!c.included ? t(M.gigeLeftOut) : on ? gigeStatus(c) : t(M.gigeIncluded)} warn={c.included && (c.slow || c.without)}>
+          <Switch testId={`setting-gige-camera-${c.id}`} checked={c.included} onChange={(yes) => void session.include(c.id, yes)} />
+        </Row>
+      ))}
+    </Group>
+  )
+}
+
 export function ConnectionsCategory({ parts }: { parts: readonly PartInstance[] }): ReactElement {
+  const cameras = gigeCameras()
   return (
     <>
       <AgentConnectionsGroup />
       <LiveLinkGroup parts={parts} />
+      {cameras && <NetworkCamerasGroup session={cameras} />}
     </>
   )
 }

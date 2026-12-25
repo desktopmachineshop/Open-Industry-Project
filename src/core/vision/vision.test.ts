@@ -3,7 +3,8 @@ import type { Vec3 } from '../rig/rigPose'
 import { Rng } from '../rng'
 import { isCameraResult } from './cameraResult'
 import { findBoxes } from './findBoxes'
-import { atHeight, beltAxes, onBelt, pixelOf, pixelRay, type Lens } from './lens'
+import { mirrorPicture } from '../parts/partCamera'
+import { atHeight, beltAxes, mirroredLens, onBelt, pixelOf, pixelRay, type Lens } from './lens'
 import { ReadTracker } from './readTracker'
 
 const BELT = 0.8
@@ -105,6 +106,25 @@ describe('finding boxes in a depth picture', () => {
     const pair = (h: number): Placed[] => [{ x: -0.15, y: 0, angle: 0, l: 0.3, w: 0.2, h: 0.2 }, { x: 0.15, y: 0, angle: 0, l: 0.3, w: 0.2, h }]
     expect(findBoxes(depthOf(lens, pair(0.2)), lens, BELT).boxes).toHaveLength(1)
     expect(findBoxes(depthOf(lens, pair(0.35)), lens, BELT).boxes).toHaveLength(2)
+  })
+
+  it('measures along the edges of a mirrored picture, and still knows where in the world a box is', () => {
+    const lens = lensAt(20)
+    const picture = depthOf(lens, [{ x: 0.2, y: -0.4, angle: 30, l: 0.35, w: 0.2, h: 0.25 }])
+    const plain = findBoxes(picture, lens, BELT).boxes[0]!
+    const inWorld = (l: Lens, corners: readonly [number, number][]) =>
+      corners.map(([u, v]) => atHeight(l, u, v, BELT + 0.25)!).sort((a, b) => a[0] - b[0])
+    for (const [reverseX, reverseY] of [[true, false], [false, true], [true, true]] as const) {
+      const mm = picture.slice()
+      mirrorPicture(mm, lens.width, lens.height, { reverseX, reverseY })
+      const seen = mirroredLens(lens, { reverseX, reverseY })
+      const box = findBoxes(mm, seen, BELT).boxes[0]!
+      const [sx, sy] = [reverseX ? -1 : 1, reverseY ? -1 : 1]
+      expect(Math.hypot(box.x - sx * plain.x, box.y - sy * plain.y)).toBeLessThan(0.001)
+      expect(turn(box.angle, sx * sy * plain.angle)).toBeLessThan(0.2)
+      const expected = inWorld(lens, plain.corners)
+      inWorld(seen, box.corners).forEach((p, i) => expect(Math.hypot(p[0] - expected[i]![0], p[2] - expected[i]![2])).toBeLessThan(0.002))
+    }
   })
 
   it('gives nothing for a camera that does not look down', () => {

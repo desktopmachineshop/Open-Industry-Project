@@ -450,6 +450,10 @@
   color: var(--text-dim);
 }
 
+.setting-warning {
+  color: var(--warn);
+}
+
 .setting-control {
   flex: none;
 }

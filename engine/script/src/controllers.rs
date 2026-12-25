@@ -36,7 +36,7 @@ const ADDED_FEED: [&str; 11] = [
 const ADDED_SCAN: [&str; 2] = ["checkFacing", "noReadTag"];
 
 /// Vision Camera settings that an older copy of the part does not have.
-const ADDED_CAMERA: [&str; 16] = [
+const ADDED_CAMERA: [&str; 17] = [
     "surfaceHeight",
     "readTag",
     "labelTag",
@@ -53,6 +53,7 @@ const ADDED_CAMERA: [&str; 16] = [
     "boxHeightTag",
     "pictureTag",
     "ageTag",
+    "triggerTag",
 ];
 
 const CONTROLLERS: &[Controller] = &[
@@ -130,6 +131,8 @@ const CONTROLLERS: &[Controller] = &[
                 "out:REAL",
                 "boxXTag boxYTag boxAngleTag boxLengthTag boxWidthTag boxHeightTag ageTag",
             ),
+            // The editor hands its edges to the vision software (gigeCamera.ts).
+            ("in:BOOL", "triggerTag"),
         ],
         definition: r#"{}"#,
     },
@@ -549,6 +552,8 @@ mod tests {
         let compiled = script(camera);
         assert_eq!(compiled["controller"]["kind"], "camera");
         assert_eq!(compiled["controller"]["reactive"], true);
+        let triggered = script(&format!("{camera} input triggerTag: bool = \"\";"));
+        assert_eq!(triggered["controller"]["kind"], "camera", "{triggered}");
         assert_eq!(
             script(&camera.replace("tiltDeg", "rotation"))["code"],
             code::TYPE_MISMATCH

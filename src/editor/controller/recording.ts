@@ -3,6 +3,7 @@ import { defineMessages } from '../../core/i18n'
 import { PendingRows, PoseCursor } from '../../core/cargoChanges'
 import { packPoses } from './recordingPoses'
 import { Recording, type RecordedSample, type RecordingPacket } from '../../core/live/recording'
+import { scansOf, type ScanDelta } from '../../core/live/scanHistory'
 import type { TagChange } from '../../core/live/tagChanges'
 import type { LiveWatchValue } from '../../core/live/liveFrameWire'
 import { resolveWatchKey } from '../../core/watchKeys'
@@ -15,6 +16,7 @@ import { RecordingTooLarge } from '../../core/replayState'
 import type { EditorController } from '../controller'
 import { readWatchList, tabWatchListKey } from '../program/plcWatchList'
 import { ReplayReview } from './replayReview'
+import { TagFollowers, type TagListener } from './tagFollowers'
 import { isPhoneViewport } from '../demo/phoneDemo'
 
 type Host = Pick<EditorController, 'store' | 'view' | 'sim' | 'setPaused' | 'lastFrame' | 'plcWatch' | 'plcAliases'>
@@ -49,6 +51,7 @@ export class RunRecording {
   /** Off on a touch phone, whose layout has no recording controls (styles/mobile.css). A narrow desktop window has that
    *  layout too and still records, so resizing one never ends a recording. */
   enabled = !(isTouch() && isPhoneViewport())
+  private readonly followers = new TagFollowers()
   expanded = false
   playing = false
   private rate = 1
@@ -205,7 +208,7 @@ export class RunRecording {
   }
 
   watchScans() {
-    this.host.sim.recordWatch(this.enabled ? this.names : [], this.enabled)
+    this.host.sim.recordWatch(this.followers.names(this.enabled ? this.names : []), this.enabled || this.followers.any)
   }
 
   enable(enabled: boolean): void {
@@ -321,6 +324,22 @@ export class RunRecording {
   /** The worker can publish several batches between frame samples. */
   acceptTags(changes: readonly TagChange[]): void {
     this.tags.accept(changes)
+    this.followers.steps(changes)
+  }
+
+  acceptScans(delta: ScanDelta): void {
+    if (this.enabled && this.names.length > 0) this.history.scans.accept(this.followers.any ? scansOf(delta, this.names) : delta)
+    this.followers.scans(delta)
+  }
+
+  /** Tell `listener` every change of these tags in a run, also while nothing is recorded. The answer ends it. */
+  followTags(tags: readonly string[], listener: TagListener): () => void {
+    this.followers.add(tags, listener)
+    this.watchScans()
+    return () => {
+      this.followers.remove(listener)
+      this.watchScans()
+    }
   }
 
   /** Input capture stopped (SimClient.replayCut): the strip shows where exact replay ends, even with no new samples. */

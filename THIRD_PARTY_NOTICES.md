@@ -320,6 +320,8 @@ and their names appear in this repository. None of them are ours:
 - **Ignition** - a trademark of Inductive Automation, LLC.
 - **EtherNet/IP** - a trademark of ODVA, Inc.
 - **OPC UA** - a trademark of the OPC Foundation.
+- **GigE Vision** - a trademark of the Association for Advancing Automation (A3).
+- **GenICam** - a trademark of the European Machine Vision Association (EMVA).
 - **QR Code** - a trademark of DENSO WAVE Incorporated.
 - **GS1** - a trademark of GS1 AISBL.
 - **Modbus** - a trademark of Schneider Electric USA, Inc., licensed to the Modbus Organization.

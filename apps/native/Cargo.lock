@@ -2637,6 +2637,14 @@ name = "oip-flow"
 version = "0.1.0"
 
 [[package]]
+name = "oip-gige"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "oip-guided"
 version = "0.1.0"
 dependencies = [
@@ -2693,6 +2701,7 @@ dependencies = [
  "libc",
  "libloading 0.9.1",
  "objc2 0.6.5",
+ "oip-gige",
  "oip-modbus",
  "oip-motion",
  "oip-project",

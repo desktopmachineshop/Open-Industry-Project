@@ -19,6 +19,7 @@ use std::{
 };
 
 pub(crate) const MAX_BATCH: usize = 256 * 1024 * 1024;
+const READERS: usize = 3;
 type Result<T> = std::result::Result<T, String>;
 
 pub struct Host {
@@ -54,19 +55,23 @@ struct Port {
 
 enum Reply {
     Http(Request),
-    Local(Box<dyn FnOnce(Result<Vec<u8>>) + Send>),
+    Local(Taker),
 }
 
 struct Job {
     request: Reply,
     sequence: u64,
     data: Vec<u8>,
+    /// Takes the pixels that the job reads back. The request is then answered without them as soon as they are drawn.
+    pixels: Option<Taker>,
 }
+
+type Taker = Box<dyn FnOnce(Result<Vec<u8>>) + Send>;
 
 impl Host {
     pub(crate) fn query(&self, sequence: u64, data: Vec<u8>, respond: impl FnOnce(Result<Vec<u8>>) + Send + 'static) {
         use mpsc::TrySendError::{Disconnected, Full};
-        if let Err(Full(job) | Disconnected(job)) = self.send.try_send(Job { sequence, data, request: Reply::Local(Box::new(respond)) }) {
+        if let Err(Full(job) | Disconnected(job)) = self.send.try_send(Job { sequence, data, request: Reply::Local(Box::new(respond)), pixels: None }) {
             job.request.error(503, "Renderer queue unavailable");
         } else {
             self.ready.notify();
@@ -129,6 +134,7 @@ impl Host {
         let refresh_ns = Arc::clone(&target.refresh_ns);
         #[cfg(unix)]
         let page_size = Arc::clone(&target.page_size);
+        let cameras = if bench.is_some() { None } else { Some(crate::platform::app_data_dir()?.join("Native/network-cameras.json")) };
         let port = Port {
             ready: ready.clone(),
             images: Arc::clone(&images),
@@ -143,7 +149,7 @@ impl Host {
             bench: bench.is_some(),
             project: Mutex::new(project),
             legacy: crate::legacy::Legacy::new(bench.as_deref(), profile, Arc::clone(&files))?,
-            services: crate::services::Services::new(target.hwnd, Some(Arc::clone(&files))),
+            services: crate::services::Services::new(target.hwnd, Some(Arc::clone(&files)), cameras),
             files,
             send: send.clone(),
         };
@@ -263,6 +269,7 @@ impl Port {
             }
             _ => return reject(request, 404, "Unknown request"),
         };
+        let pixels = request.header("X-OIP-Picture").and_then(|head| self.services.picture(head));
         let Some(data) = request.body(MAX_BATCH) else {
             return reject(request, 413, "Invalid command length");
         };
@@ -270,6 +277,7 @@ impl Port {
             request: Reply::Http(request),
             sequence,
             data,
+            pixels,
         }) {
             job.request.error(503, "Renderer stopped");
         } else {
@@ -441,11 +449,18 @@ fn render(
     // The copy is submitted in scene order. Waiting for GPU timestamps or
     // offscreen pixel readbacks here would stall unrelated draws and picks.
     let (readbacks, reads) = mpsc::sync_channel::<(Reply, Readback)>(16);
-    thread::spawn(move || {
-        for (request, read) in reads {
-            reply(request, read());
-        }
-    });
+    let reads = Arc::new(Mutex::new(reads));
+    // A large picture takes a few milliseconds to copy, and several cameras have theirs at the same time.
+    for _ in 0..READERS {
+        let reads = Arc::clone(&reads);
+        thread::spawn(move || {
+            loop {
+                let next = reads.lock().unwrap().recv();
+                let Ok((request, read)) = next else { return };
+                reply(request, read());
+            }
+        });
+    }
     let open = |software| {
         crate::ring::Ring::open(&motion)
             .and_then(|ring| Viewport::new(target.clone(), bench.as_deref(), software).map(|v| (v, ring)))
@@ -590,9 +605,15 @@ fn render(
                 Ok(Outcome::Ready(bytes)) => reply(job.request, Ok(bytes)),
                 Ok(Outcome::Deferred(read)) => {
                     use mpsc::TrySendError::{Disconnected, Full};
-                    if let Err(Full((request, _)) | Disconnected((request, _))) =
-                        readbacks.try_send((job.request, read))
-                    {
+                    // The page has few connections, so one that waits for no pixels goes back to it now.
+                    let to = match job.pixels {
+                        Some(take) => {
+                            reply(job.request, Ok(Vec::new()));
+                            Reply::Local(take)
+                        }
+                        None => job.request,
+                    };
+                    if let Err(Full((request, _)) | Disconnected((request, _))) = readbacks.try_send((to, read)) {
                         request.error(503, "Readback queue busy");
                     }
                 }

@@ -1,5 +1,6 @@
 //! Optional desktop transports. A page owns one event stream and all of its grants.
 //! The private host checks the origin and launch capability before dispatch.
+mod cameras;
 mod clients;
 pub(crate) mod live;
 mod mcp;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
+    path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -25,6 +27,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Takes the pixels of a picture, or why there are none.
+pub type TakePixels = Box<dyn FnOnce(Result<Vec<u8>, String>) + Send>;
+
 #[derive(Default)]
 struct Hub {
     page: Mutex<Option<Arc<Page>>>,
@@ -32,6 +37,7 @@ struct Hub {
     /// Kept across a shell-initiated project reload (open_project / new_project).
     reloading_agent: AtomicBool,
     agent_listener: Mutex<Option<Listener>>,
+    cameras: Arc<cameras::Station>,
 }
 
 #[derive(Default)]
@@ -46,6 +52,8 @@ struct Page {
     events: mpsc::SyncSender<Value>,
     next: &'static AtomicU64,
     calls: Mutex<HashMap<u64, mpsc::SyncSender<Value>>>,
+    /// the pictures that network cameras wait for
+    pictures: Mutex<HashMap<u64, mpsc::SyncSender<Result<oip_gige::Picture, String>>>>,
     hub: Arc<Hub>,
     agent: Mutex<mcp::Agent>,
     live: Mutex<live::Link>,
@@ -54,12 +62,26 @@ struct Page {
 }
 
 impl Services {
-    pub fn new(hwnd: isize, projects: Option<Arc<ProjectFiles>>) -> Self {
+    /// `cameras`: the file that keeps the permission for the network cameras, if they may have one
+    pub fn new(hwnd: isize, projects: Option<Arc<ProjectFiles>>, cameras: Option<PathBuf>) -> Self {
+        let cameras = Arc::new(cameras::Station::new(cameras, oip_gige::PORT));
         Self {
             hwnd,
-            hub: Arc::new(Hub { projects, ..Hub::default() }),
+            hub: Arc::new(Hub { projects, cameras, ..Hub::default() }),
         }
     }
+
+    /// What takes the pixels that the renderer reads back for a request with this header, instead of the page.
+    pub fn picture(&self, header: &str) -> Option<TakePixels> {
+        let head: Value = serde_json::from_str(header).ok()?;
+        self.page(head["page"].as_str()?)?.picture_for(&head)
+    }
+
+    /// The page that is open, if its key is this.
+    fn page(&self, key: &str) -> Option<Arc<Page>> {
+        self.hub.page.lock().unwrap().clone().filter(|p| p.key == key && p.open.load(Ordering::Acquire))
+    }
+
     pub fn serve(&self, mut req: Request) {
         let Some(body) = body(&mut req, 48 << 20) else {
             return respond(req, 400, json!({"error":"Invalid native request"}));
@@ -98,8 +120,7 @@ impl Services {
             }
             return;
         }
-        let page = self.hub.page.lock().unwrap().clone();
-        let Some(page) = page.filter(|s| s.key == key && s.open.load(Ordering::Acquire)) else {
+        let Some(page) = self.page(key) else {
             return respond(req, 410, json!({"error":"Native service session closed"}));
         };
         let data = &body["data"];
@@ -119,11 +140,13 @@ impl Services {
             }
             "readModel" => model::read_model(data.as_str().unwrap_or("")),
             "reply" => {
-                if let Some(tx) = data["id"]
-                    .as_u64()
-                    .and_then(|n| page.calls.lock().unwrap().remove(&n))
-                {
+                let call = data["id"].as_u64().unwrap_or(0);
+                let tx = page.calls.lock().unwrap().remove(&call);
+                if let Some(tx) = tx {
                     let _ = tx.send(data["value"].clone());
+                } else {
+                    // A picture that could not be drawn. One that could comes from the renderer.
+                    page.answer_picture(call, Err(data["value"]["error"].as_str().unwrap_or("the editor sent no picture").into()));
                 }
                 Value::Null
             }
@@ -137,6 +160,7 @@ impl Services {
             },
             "write" | "drop" | "disconnect" | "pollTags" => page.plc_command(op, data),
             "eip" | "ads" | "opcua" | "opcuaServer" => page.client_command(op, data),
+            "gige" => self.hub.cameras.command(&page, data),
             _ => return respond(req, 400, json!({"error":"Unknown native operation"})),
         };
         respond(req, 200, result);
@@ -162,6 +186,7 @@ impl Page {
             events: tx,
             next: &NEXT_ID,
             calls: Mutex::default(),
+            pictures: Mutex::default(),
             hub,
             agent: Mutex::default(),
             live: Mutex::default(),
@@ -174,6 +199,7 @@ impl Page {
     fn close(&self) {
         self.open.store(false, Ordering::Release);
         self.calls.lock().unwrap().clear();
+        self.pictures.lock().unwrap().clear();
         *self.agent.lock().unwrap() = mcp::Agent::default();
         if !self.hub.reloading_agent.load(Ordering::Acquire) {
             let is_current = self

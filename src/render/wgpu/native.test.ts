@@ -836,6 +836,13 @@ it('renders offscreen captures and row-filtered previews over HTTP and retries s
   expect([...depthShot]).toEqual([...depth])
   expect([...requests.at(-1)!.words]).toEqual([50, 2, 2, f32Bits(50), f32Bits(0.001), 42, 64, ...camera])
 
+  // The shell takes these pixels itself, so the reply has none.
+  replyOnce(new Response(new Uint8Array()))
+  await viewer.send_picture(camera, 4, 2, { page: 'p', n: 7 })
+  expect([...requests.at(-1)!.words]).toEqual([47, 4, 2, 64, ...camera, 0])
+  const [, sent] = fetch.mock.lastCall as unknown as [string, RequestInit]
+  expect(JSON.parse((sent.headers as Record<string, string>)['X-OIP-Picture']!)).toEqual({ page: 'p', n: 7, width: 4, height: 2, depth: false })
+
   const stream = new PoseStream()
   const frame = cargoFrame(1)
   stream.publish(frame, undefined, {}, undefined, 55)

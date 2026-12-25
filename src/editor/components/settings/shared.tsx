@@ -51,11 +51,14 @@ const RowLabelContext = createContext<string | undefined>(undefined)
 export function Row({
   label,
   hint,
+  warn,
   keyCap,
   children,
 }: {
   label: string
   hint?: string
+  /** the hint is a warning */
+  warn?: boolean
   keyCap?: string
   children: ReactElement
 }): ReactElement | null {
@@ -69,7 +72,7 @@ export function Row({
           {label}
           {keyCap && <kbd className="setting-keycap">{keyCap}</kbd>}
         </span>
-        {hint && <span className="setting-hint">{hint}</span>}
+        {hint && <span className={warn ? 'setting-hint setting-warning' : 'setting-hint'}>{hint}</span>}
       </span>
       <span className="setting-control">
         <RowLabelContext.Provider value={labelId}>{children}</RowLabelContext.Provider>

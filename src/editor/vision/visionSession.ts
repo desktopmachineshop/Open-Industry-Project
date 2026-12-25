@@ -5,10 +5,11 @@
 // A camera has one picture in flight. When the view or the reader is slower than the frame rate, pictures are skipped.
 
 import { memoizeByParticipants } from '../../core/memoParts'
-import { cameraId } from '../../core/parts/partCamera'
+import { applySensor, cameraId, mirrorPicture } from '../../core/parts/partCamera'
 import { getPackage } from '../../core/parts/partRegistry'
 import type { PartInstance, SdkPart } from '../../core/types'
 import { MAX_READS, type CameraResult } from '../../core/vision/cameraResult'
+import { mirroredLens } from '../../core/vision/lens'
 import { ReadTracker } from '../../core/vision/readTracker'
 import type { CameraFeeds } from '../../render/api'
 import { workerReader, type PictureReader, type ReadPicture } from './visionReader'
@@ -55,7 +56,7 @@ export const visionCameras = memoizeByParticipants((p) => cameraLink(p) !== null
 export const isRead = (camera: VisionCamera): boolean => camera.codes || camera.boxes
 
 export interface VisionDeps {
-  feeds(): CameraFeeds
+  feeds(): Pick<CameraFeeds, 'list' | 'capture'>
   parts(): readonly PartInstance[]
   send(partId: string, result: CameraResult): void
 }
@@ -150,11 +151,15 @@ export class VisionSession {
         (camera.codes || watched) && !depthOnly ? feeds.capture(camera.id, false) : null,
         camera.boxes || watched || depthOnly ? feeds.capture(camera.id, true) : null,
       ])
-      const lens = (colour ?? depth)?.lens
-      if (!lens || this.eyes.get(camera.id) !== eye) return
+      const taken = colour ?? depth
+      if (!taken || this.eyes.get(camera.id) !== eye) return
+      // The reader sees what the sensor makes of the light, as a program outside the app does (links/liveCameras.ts).
+      const { width, height, sensor } = taken.camera
+      if (colour && 'rgba' in colour) applySensor(colour.rgba, width, height, sensor)
+      if (depth && 'mm' in depth) mirrorPicture(depth.mm, width, height, sensor)
       this.reader ??= this.makeReader()
       const picture = await this.reader.read({
-        lens, surface: camera.surface,
+        lens: mirroredLens(taken.lens, sensor), surface: camera.surface,
         ...(colour && 'rgba' in colour ? { rgba: colour.rgba } : {}),
         ...(depth && 'mm' in depth ? { mm: depth.mm } : {}),
       })

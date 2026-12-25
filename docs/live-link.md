@@ -148,10 +148,12 @@ returns it over OPC UA. Vision software that takes an RTSP address can use [RTSP
 ### `GET /v1/cameras`
 
 `{ "cameras": [{ "id": "<part id>/<link>", "partId": "...", "link": "eye", "fovDeg": 60, "width": 640, "height": 480,
-"fps": 15, "near": 0.05, "far": 50, "depth": false, "noise": 0, "fx": 415.7, "fy": 415.7, "cx": 319.5, "cy": 239.5 }] }`:
+"fps": 15, "near": 0.05, "far": 50, "depth": false, "noise": 0, "sensor": { "exposureUs": 10000, "gainDb": 0, ... }, "fx": 415.7, "fy": 415.7, "cx": 319.5, "cy": 239.5 }] }`:
 every camera of the parts in the scene, at their params now. The id stays the same across saves. It holds a `/`, so a
 URL carries it encoded (`p1%2Feye`). `fx`, `fy`, `cx` and `cy` are the pinhole intrinsics in pixels with the centre of
-the top-left pixel at `(0, 0)` and no lens distortion.
+the top-left pixel at `(0, 0)` and no lens distortion. `sensor` holds the exposure, gain, black level, gamma and mirroring,
+which colour pictures have applied. Its `pixelFormat` and `trigger` are for the
+[network camera](native-services.md#network-cameras) only.
 
 ### `GET /v1/cameras/<id>/frame`
 

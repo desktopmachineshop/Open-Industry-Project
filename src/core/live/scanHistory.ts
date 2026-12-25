@@ -11,6 +11,17 @@ export interface ScanDelta {
   unavailable?: boolean
 }
 
+/** The part of an update that is about `names`. */
+export function scansOf(delta: ScanDelta, names: readonly string[]): ScanDelta {
+  const { initial, changes, missing } = delta
+  return {
+    ...delta,
+    changes: changes.filter((c) => names.includes(c.tag)),
+    ...(initial && { initial: Object.fromEntries(Object.entries(initial).filter(([name]) => names.includes(name))) }),
+    ...(missing && { missing: missing.filter((name) => names.includes(name)) }),
+  }
+}
+
 interface Interval {
   to: number
   keys: string[]

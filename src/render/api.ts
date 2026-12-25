@@ -283,6 +283,12 @@ export type CameraPicture =
   | { camera: CameraFeedInfo; rgba: Uint8Array<ArrayBuffer> }
   | { camera: CameraFeedInfo; mm: Uint16Array<ArrayBuffer> }
 
+/** Names a picture that a network camera waits for in the desktop shell (bridge.js). */
+export interface PictureTicket {
+  page: string
+  n: number
+}
+
 /** A picture and where the lens was when it was taken. */
 export type CameraFrame = CameraPicture & { lens: Lens }
 
@@ -292,6 +298,9 @@ export interface CameraFeeds {
   /** where the lens is now, or null when there is no such camera */
   lens(id: string): Lens | null
   capture(id: string, depth?: boolean): Promise<CameraFrame | null>
+  /** Draw a picture for the desktop shell, which gets its pixels straight from the renderer. False when there is no
+   *  such camera. */
+  send(id: string, to: PictureTicket): Promise<boolean>
 }
 
 /** a live sim box hit by a pointer ray: its stable body id, owning part (if any), and live pose/size */

@@ -470,6 +470,8 @@ export interface EditorState {
   saveNotice: Notice | null
   /** A 3D mouse found through the Gamepad API offering browser WebHID access (mouse3d/device.ts). */
   mouse3dNotice: Notice | null
+  /** Network cameras that stay below their frame rate (links/gigeCamera.ts). */
+  cameraNotice: Notice | null
 }
 
 /** Stable key for {@link EditorState.lockedRigNodes}: a part instance + one of its rig links. The NUL
@@ -584,5 +586,6 @@ export function initialEditorState(scene: SceneJSON | undefined, stProgram: stri
     folderHeldWhileShared: null,
     saveNotice: null,
     mouse3dNotice: null,
+    cameraNotice: null,
   }
 }

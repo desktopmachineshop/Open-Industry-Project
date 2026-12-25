@@ -1602,6 +1602,75 @@
         "noiseParam": {
           "description": "Number param that overrides `noise`.",
           "type": "string"
+        },
+        "exposureUs": {
+          "description": "Colour only: the exposure time in microseconds (10 to 1000000). 10000, the default, is as bright as the 3D view.",
+          "type": "number"
+        },
+        "gainDb": {
+          "description": "Colour only: gain in dB (0 to 48). Defaults to 0.",
+          "type": "number"
+        },
+        "blackLevel": {
+          "description": "Colour only: brightness added to every pixel, in percent of white (0 to 25). Defaults to 0.",
+          "type": "number"
+        },
+        "gamma": {
+          "description": "Colour only: the exponent applied to the picture's values (0.1 to 4). Defaults to 1.",
+          "type": "number"
+        },
+        "reverseX": {
+          "description": "Mirror the picture left to right, and top to bottom.",
+          "type": "boolean"
+        },
+        "reverseY": {
+          "type": "boolean"
+        },
+        "pixelFormat": {
+          "description": "On a GigE Vision network: how pixels are sent, until a client chooses another format. Defaults to Mono8.",
+          "enum": [
+            "Mono8",
+            "Mono10",
+            "Mono12",
+            "Mono16",
+            "BayerRG8",
+            "RGB8",
+            "BGR8"
+          ]
+        },
+        "trigger": {
+          "description": "On a GigE Vision network: wait for a software trigger before each picture.",
+          "type": "boolean"
+        },
+        "exposureParam": {
+          "type": "string"
+        },
+        "gainParam": {
+          "type": "string"
+        },
+        "blackLevelParam": {
+          "type": "string"
+        },
+        "gammaParam": {
+          "type": "string"
+        },
+        "reverseXParam": {
+          "description": "Boolean params that override `reverseX`, `reverseY` and `trigger`.",
+          "type": "string"
+        },
+        "reverseYParam": {
+          "type": "string"
+        },
+        "triggerParam": {
+          "type": "string"
+        },
+        "pixelFormatParam": {
+          "description": "Enum param that overrides `pixelFormat`. Its values are the names of the formats.",
+          "type": "string"
+        },
+        "triggerTagParam": {
+          "description": "The BOOL input whose rising edge is the camera's trigger while a tag is bound to it, and not a software trigger.",
+          "type": "string"
         }
       },
       "additionalProperties": false,

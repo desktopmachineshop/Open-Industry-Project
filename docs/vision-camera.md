@@ -3,7 +3,8 @@
 The Vision Camera ([examples/parts/vision-camera](../examples/parts/vision-camera/)) reads QR labels on boxes and finds
 where the boxes are. It looks at the picture that the simulation draws from the camera's place, and it sets PLC tags.
 It takes no pictures from a real camera. A vision program outside the app can take the same pictures from the desktop app
-over [RTSP](live-link.md#rtsp) or [HTTP](live-link.md#cameras).
+over [RTSP](live-link.md#rtsp) or [HTTP](live-link.md#cameras), or as a
+[GigE Vision camera](native-services.md#network-cameras).
 
 ## Seeing what the camera sees
 
@@ -16,6 +17,9 @@ there are and how many labels were read in this run. With several cameras, choos
 The scene shows the same in place: a blue outline on the belt is the area the camera sees, and each box it found has an
 amber outline and its label. The outline is moved on from the picture by the measured belt speed and the picture's age,
 as a program would do. **View > Show Camera Views** turns the window and the outlines off and on.
+
+The settings under **Sensor** act before the picture is read. A label in a picture that is too dark or too bright is not
+read. Mirroring turns the picture round, and X and Y with it. Distances do not depend on the light.
 
 ## Labels
 
@@ -78,7 +82,8 @@ A box on an incline is not found, because its top is not level.
 ## When pictures are taken
 
 A camera takes pictures while the simulation runs and at least one of its tags is named. The frame rate counts
-simulated seconds. A camera has one picture in progress at a time, so a slow computer or a fast-forwarded run takes
+simulated seconds. **Wait for trigger** is for a [network camera](native-services.md#network-cameras) only and does not
+hold these pictures back. A camera has one picture in progress at a time, so a slow computer or a fast-forwarded run takes
 fewer. The picture count tag shows how many were read. The camera window takes pictures while the simulation is
 stopped too, but these do not set tags.
 

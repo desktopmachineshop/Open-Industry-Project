@@ -14,17 +14,48 @@ impl Feed {
     }
 }
 
+/// The picture sizes that stay allocated. Cameras of different sizes take turns, and each one would otherwise
+/// allocate its textures again for every picture.
+const KEPT: usize = 4;
+/// More than this is kept only for the newest size.
+const KEPT_BYTES: u64 = 256 << 20;
+
+/// Put the target that was just used first and drop the oldest ones over the limits.
+fn keep<T>(kept: &mut Vec<T>, used: T, bytes: impl Fn(&T) -> u64) {
+    kept.insert(0, used);
+    let mut total = 0;
+    let fits = kept
+        .iter()
+        .take(KEPT)
+        .take_while(|t| {
+            total += bytes(t);
+            total <= KEPT_BYTES
+        })
+        .count();
+    kept.truncate(fits.max(1));
+}
+
+struct DepthTarget {
+    color: wgpu::Texture,
+    z: wgpu::TextureView,
+}
+
+impl DepthTarget {
+    fn texture_bytes(&self) -> u64 {
+        // Rgba8Unorm packed depth + Depth32Float z-buffer at 1 sample per pixel.
+        8 * self.color.width() as u64 * self.color.height() as u64
+    }
+}
+
 pub(crate) struct Depth {
     passes: crate::bundles::Pipelines,
     bundle: Option<crate::bundles::Bundle>,
-    target: wgpu::Texture,
-    z: wgpu::TextureView,
+    targets: Vec<DepthTarget>,
 }
 
 impl Depth {
     pub fn texture_bytes(&self) -> u64 {
-        // Rgba8Unorm packed depth + Depth32Float z-buffer at 1 sample per pixel.
-        8 * self.target.width() as u64 * self.target.height() as u64
+        self.targets.iter().map(DepthTarget::texture_bytes).sum()
     }
 
     pub fn invalidate(&mut self) {
@@ -215,21 +246,21 @@ impl Renderer {
             return Err("Invalid camera or capture size".into());
         }
         let format = self.targets.format;
-        let mut feed = self
-            .feed
-            .take()
-            .filter(|f| f.target.width() == width && f.target.height() == height)
-            .unwrap_or_else(|| Feed {
-                target: texture(&self.device, format, width, height),
-                attachments: Targets::new(
-                    &self.device,
-                    format,
-                    width,
-                    height,
-                    self.scene.samples,
-                    None,
-                ),
-            });
+        let kept = self
+            .feeds
+            .iter()
+            .position(|f| f.target.width() == width && f.target.height() == height);
+        let mut feed = kept.map(|i| self.feeds.remove(i)).unwrap_or_else(|| Feed {
+            target: texture(&self.device, format, width, height),
+            attachments: Targets::new(
+                &self.device,
+                format,
+                width,
+                height,
+                self.scene.samples,
+                None,
+            ),
+        });
         let tools = self.tools.take();
         let grid = std::mem::take(&mut self.grid);
         let camera = self.scene.camera;
@@ -246,7 +277,8 @@ impl Renderer {
         self.grid = grid;
         self.tools = tools;
         let out = self.pixels(&feed.target);
-        self.feed = Some(feed);
+        let samples = self.scene.samples;
+        keep(&mut self.feeds, feed, |f| f.texture_bytes(samples));
         Ok(out)
     }
 
@@ -286,23 +318,22 @@ impl Renderer {
         {
             self.record_draws();
         }
-        let mut depth = match self.depth.take() {
-            Some(mut d) => {
-                if d.target.width() != width || d.target.height() != height {
-                    d.target =
-                        texture(&self.device, wgpu::TextureFormat::Rgba8Unorm, width, height);
-                    d.z = attachment(&self.device, VIEW_DEPTH, width, height, 1, false)
-                        .create_view(&Default::default());
-                }
-                d
-            }
-            None => Depth {
-                passes: crate::bundles::Pipelines::depth(
-                    &self.device,
-                    &self.assets.surface_passes.shader,
-                ),
-                bundle: None,
-                target: texture(&self.device, wgpu::TextureFormat::Rgba8Unorm, width, height),
+        let mut depth = self.depth.take().unwrap_or_else(|| Depth {
+            passes: crate::bundles::Pipelines::depth(
+                &self.device,
+                &self.assets.surface_passes.shader,
+            ),
+            bundle: None,
+            targets: Vec::new(),
+        });
+        let kept = depth
+            .targets
+            .iter()
+            .position(|t| t.color.width() == width && t.color.height() == height);
+        let target = match kept {
+            Some(i) => depth.targets.remove(i),
+            None => DepthTarget {
+                color: texture(&self.device, wgpu::TextureFormat::Rgba8Unorm, width, height),
                 z: attachment(&self.device, VIEW_DEPTH, width, height, 1, false)
                     .create_view(&Default::default()),
             },
@@ -353,7 +384,7 @@ impl Renderer {
             pass.dispatch_workgroups(count, 1, 1);
         }
         {
-            let target_view = depth.target.create_view(&Default::default());
+            let target_view = target.color.create_view(&Default::default());
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Depth camera"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -366,7 +397,7 @@ impl Renderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth.z,
+                    view: &target.z,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(0.0),
                         store: wgpu::StoreOp::Discard,
@@ -380,7 +411,8 @@ impl Renderer {
             pass.execute_bundles(std::iter::once(&depth.bundle.as_ref().unwrap().commands));
         }
         self.queue.submit([encoder.finish()]);
-        let raw = self.pixels(&depth.target);
+        let raw = self.pixels(&target.color);
+        keep(&mut depth.targets, target, DepthTarget::texture_bytes);
         self.depth = Some(depth);
         Ok(async move {
             let bytes = raw.await?;
@@ -391,11 +423,30 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
-    use super::unpack_depth;
+    use super::{KEPT, KEPT_BYTES, keep, unpack_depth};
+
+    #[test]
+    fn a_few_sizes_stay_allocated() {
+        let mut kept = Vec::new();
+        for size in 1..=KEPT as u64 + 2 {
+            keep(&mut kept, size, |_| 1);
+        }
+        assert_eq!(kept, [6, 5, 4, 3]);
+        // A large size pushes out the ones that do not fit beside it, and is itself always kept.
+        keep(&mut kept, KEPT_BYTES - 6, |b| *b);
+        assert_eq!(kept, [KEPT_BYTES - 6, 6]);
+        keep(&mut kept, KEPT_BYTES * 2, |b| *b);
+        assert_eq!(kept, [KEPT_BYTES * 2]);
+    }
 
     fn pack_mm(mm: f64, a: u8) -> [u8; 4] {
         let q = (mm * 16.0).round() as u32;
-        [((q >> 16) & 255) as u8, ((q >> 8) & 255) as u8, (q & 255) as u8, a]
+        [
+            ((q >> 16) & 255) as u8,
+            ((q >> 8) & 255) as u8,
+            (q & 255) as u8,
+            a,
+        ]
     }
 
     #[test]
@@ -411,8 +462,14 @@ mod tests {
         ] {
             raw.extend_from_slice(&px);
         }
-        assert_eq!(unpack_depth(&raw, 50.0, 0.0, 1), vec![1500, 0, 0, 0, 1, 1235]);
-        assert_eq!(unpack_depth(&raw, 100.0, 0.0, 1), vec![1500, 0, 51000, 0, 1, 1235]);
+        assert_eq!(
+            unpack_depth(&raw, 50.0, 0.0, 1),
+            vec![1500, 0, 0, 0, 1, 1235]
+        );
+        assert_eq!(
+            unpack_depth(&raw, 100.0, 0.0, 1),
+            vec![1500, 0, 51000, 0, 1, 1235]
+        );
     }
 
     #[test]
@@ -424,7 +481,8 @@ mod tests {
         }
         let mm = unpack_depth(&raw, 50.0, 0.01, 42);
         let mean = mm.iter().map(|&v| v as f64).sum::<f64>() / mm.len() as f64;
-        let sd = (mm.iter().map(|&v| (v as f64 - mean).powi(2)).sum::<f64>() / mm.len() as f64).sqrt();
+        let sd =
+            (mm.iter().map(|&v| (v as f64 - mean).powi(2)).sum::<f64>() / mm.len() as f64).sqrt();
         assert!((mean - 2000.0).abs() < 2.0, "mean={mean}");
         assert!(sd > 17.0 && sd < 23.0, "sd={sd}");
     }

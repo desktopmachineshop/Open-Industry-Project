@@ -4,7 +4,7 @@ import type { Finish } from './partApi'
 import { RETIRED_SHAPE_KINDS } from './partUpgrade'
 import type { PackageProblem, RigSurfaceShape, Vec3Tuple, Vec4Tuple } from './partPackage'
 import { rigSurface } from '../geometry/rigSurface'
-import { CAMERA_FAR_MAX, CAMERA_LIMITS, CAMERA_NEAR, CAMERA_NOISE_MAX, CAMERA_PARAM_TYPES } from './partCamera'
+import { CAMERA_FAR_MAX, CAMERA_LIMITS, CAMERA_NEAR, CAMERA_NOISE_MAX, CAMERA_PARAM_TYPES, CAMERA_PIXEL_FORMATS, CAMERA_SENSOR } from './partCamera'
 import { turnsAPitch } from '../rig/rigPose'
 
 export function isFiniteNum(v: unknown): v is number {
@@ -638,6 +638,12 @@ function validateCamera(camera: unknown, at: string, add: (field: string, messag
   if (c.far !== undefined && (!isFiniteNum(c.far) || c.far <= (isFiniteNum(c.near) ? c.near : CAMERA_NEAR) || c.far > CAMERA_FAR_MAX)) add(`${at}.far`, `camera.far must be further than camera.near, and at most ${CAMERA_FAR_MAX} m`)
   if (c.depth !== undefined && typeof c.depth !== 'boolean') add(`${at}.depth`, 'camera.depth must be true or false')
   if (c.noise !== undefined && (!isFiniteNum(c.noise) || c.noise < 0 || c.noise > CAMERA_NOISE_MAX)) add(`${at}.noise`, `camera.noise must be a number from 0 to ${CAMERA_NOISE_MAX}`)
+  for (const [key, { range: [lo, hi] }] of Object.entries(CAMERA_SENSOR)) {
+    const v = c[key]
+    if (v !== undefined && (!isFiniteNum(v) || v < lo || v > hi)) add(`${at}.${key}`, `camera.${key} must be a number from ${lo} to ${hi}`)
+  }
+  for (const key of ['reverseX', 'reverseY', 'trigger']) if (c[key] !== undefined && typeof c[key] !== 'boolean') add(`${at}.${key}`, `camera.${key} must be true or false`)
+  if (c.pixelFormat !== undefined && !CAMERA_PIXEL_FORMATS.some((f) => f === c.pixelFormat)) add(`${at}.pixelFormat`, `camera.pixelFormat must be one of ${CAMERA_PIXEL_FORMATS.join(', ')}`)
   for (const key of Object.keys(CAMERA_PARAM_TYPES)) {
     const v = c[key]
     if (v !== undefined && (typeof v !== 'string' || v === '')) add(`${at}.${key}`, `camera.${key} must be a non-empty param name`)
