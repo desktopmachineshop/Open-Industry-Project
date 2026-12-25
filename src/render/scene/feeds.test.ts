@@ -78,7 +78,7 @@ describe('Feeds', () => {
     const feeds = new Feeds(fakeFactory({ depth: false }), read, readDepth, async () => undefined)
     feeds.sync(['cam1'])
     const [colour, depth, again] = await Promise.all([feeds.capture('cam1/eye', false), feeds.capture('cam1/eye', true), feeds.capture('cam1/eye')])
-    expect([colour && 'rgba' in colour, depth && 'mm' in depth, again === colour]).toEqual([true, true, true])
+    expect([colour && 'rgba' in colour, depth && 'mm' in depth, again]).toEqual([true, true, colour])
     expect([read.mock.calls.length, readDepth.mock.calls.length]).toEqual([1, 1])
     expect(feeds.lens('cam1/eye')).toEqual(colour!.lens)
     expect(feeds.lens('gone/eye')).toBeNull()
@@ -86,5 +86,21 @@ describe('Feeds', () => {
     colour!.lens.forward.forEach((v, k) => expect(v).toBeCloseTo([0, -1, 0][k]!, 6))
     colour!.lens.right.forEach((v, k) => expect(v).toBeCloseTo([1, 0, 0][k]!, 6))
     colour!.lens.up.forEach((v, k) => expect(v).toBeCloseTo([0, 0, -1][k]!, 6))
+  })
+
+  it('gives each asker of one picture pixels of its own, also when the first moves them away at once', async () => {
+    const readDepth = vi.fn(async () => new Uint16Array([800, 1200]))
+    const feeds = new Feeds(fakeFactory({ depth: true }), async () => new Uint8Array(4), readDepth, async () => undefined)
+    feeds.sync(['cam1'])
+    const pixels = async (moved: boolean) => {
+      const frame = await feeds.capture('cam1/eye')
+      if (!frame || !('mm' in frame)) throw Error('no distances')
+      if (moved) structuredClone(frame.mm, { transfer: [frame.mm.buffer] })
+      return frame.mm
+    }
+    const [first, ...others] = await Promise.all([pixels(true), pixels(false), pixels(false)])
+    expect(readDepth).toHaveBeenCalledTimes(1)
+    expect(first).toHaveLength(0)
+    expect(others.map((mm) => [...mm])).toEqual([[800, 1200], [800, 1200]])
   })
 })

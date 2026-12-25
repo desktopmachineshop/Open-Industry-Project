@@ -11,6 +11,9 @@ type Send = (view: Float32Array, width: number, height: number, to: PictureTicke
 
 const seed = () => (Math.random() * 0xffffffff) >>> 0
 
+const copyOf = (f: CameraFrame | null): CameraFrame | null =>
+  f && ('mm' in f ? { ...f, mm: f.mm.slice() } : { ...f, rgba: f.rgba.slice() })
+
 /** A camera is attached to its live rig link, looking down local +Z. Sensors never include editor overlays. */
 export class Feeds {
   private pending = new Map<string, Promise<CameraFrame | null>>()
@@ -54,12 +57,14 @@ export class Feeds {
     return { matrix: p.matrix, lens: { width, height, focal: focalPx(camera), eye, right: p.right, up: p.up, forward: p.forward } }
   }
 
+  /** A picture that is asked for again while it is on its way is drawn once. Each asker has pixels of its own, since one
+   *  may change them or move them to a worker. */
   capture(id: string, asDepth?: boolean): Promise<CameraFrame | null> {
     const camera = this.cameras.get(id)
     const depth = asDepth ?? camera?.depth
     const key = `${depth ? 'depth' : 'colour'} ${id}`
     const previous = this.pending.get(key)
-    if (previous) return previous
+    if (previous) return previous.then(copyOf)
     const aim = this.aim(camera)
     if (!camera || !aim) return Promise.resolve(null)
     const { width, height, far, noise } = camera
@@ -71,7 +76,8 @@ export class Feeds {
           .then((rgba): CameraFrame | null => this.cameras.get(id) === camera ? { camera, lens, rgba } : null)
     ).finally(() => this.pending.delete(key))
     this.pending.set(key, promise)
-    return promise
+    // The first asker gets the original a turn later, when the copies have been made.
+    return promise.then((frame) => frame)
   }
 
   /** Several of one camera can be on their way at a time, each as the scene is when it is asked for. */
