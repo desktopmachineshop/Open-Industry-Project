@@ -4,6 +4,7 @@ import '../core/lockdownBoot'
 import { prepareCoreWasm } from '../core/wasmStore'
 import { moduleKey, type ProjectModule } from '../core/project/projectModule'
 import { createRef, lazy, Suspense } from 'react'
+import { demoPresents } from './demo/demoPresents'
 import { AddToProjectHost } from './components/AddToProjectHost'
 import { createRoot } from 'react-dom/client'
 import { blankScene, setNextIdSuffix } from '../core/scene/scene'
@@ -756,7 +757,7 @@ function startSolo(viewOnly = false): Promise<void> {
     startSplitFiling(store)
     // The scene is in the store now; its parts' GLBs/textures need not wait for the renderer
     // handshake + React mount that emits them today (~2.6 s of idle link under WebGPU).
-    prefetchSceneAssets(store.getState().scene)
+    prefetchSceneAssets(store.getState().scene, demoPresents(store.demoSession))
     void Promise.all([xremu, languageReady]).then(mount).catch((e: unknown) => console.error('[oip] the editor failed to mount', e))
   }
   // the working copy is the open document's library row, read before the boot (projectFile.openWorkingCopy)

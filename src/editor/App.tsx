@@ -365,6 +365,7 @@ function nullView(): IRenderView {
     flashSnap() {},
     setFlowArrowsVisible() {},
     setGridVisible() {},
+    setPresents() {},
     setDisplayUnits() {},
     applyBoxFrame() {},
     applyIdlePose() {},

@@ -394,6 +394,8 @@ export interface IRenderView {
   setFlowArrowsVisible(visible: boolean): void
   /** show/hide the floor reference grid */
   setGridVisible(visible: boolean): void
+  /** draw the boxes as Christmas presents in place of cardboard */
+  setPresents(on: boolean): void
   /** the scene's Units: how the measure tool's read-out writes a length (metres, or feet and inches) */
   setDisplayUnits(units: DisplayUnits): void
 

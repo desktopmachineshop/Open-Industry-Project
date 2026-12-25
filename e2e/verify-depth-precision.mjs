@@ -190,6 +190,10 @@ async function capture(browser, label, url, errors) {
     const quality = singleSample ? '&msaa=0&nooverlaypass' : ''
     await page.goto(url + '?scene=demo&hook' + quality, { waitUntil: 'domcontentloaded' })
     await settle(page)
+    // The pallet checks count film over cardboard, and the demo's Christmas paper hides those colours.
+    // An older build passed for comparison has no presents to turn off.
+    await page.evaluate(() => window.__oip.view.setPresents?.(false))
+    await settle(page)
     assert.equal(await page.evaluate(() => window.__oip.view.getStats().backend), backend)
     if (singleSample) assert.equal(await page.evaluate(() => window.__oip.view.session.table.samples), 1)
     if (software) {

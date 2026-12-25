@@ -3,7 +3,7 @@ import { pinShippedAsset } from '../core/shippedAssets'
 import type { SceneJSON } from '../core/types'
 import draco from 'draco3dgltf/draco_decoder_gltf.wasm?url'
 import { beginAssetLoad, whenBuildingGateOpen } from '../render/assetActivity'
-import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, POLYBAG_TEXTURES } from '../render/scene/cargoTextures'
+import { CARGO_BOX_TEXTURES, PALLET_TEXTURES, POLYBAG_TEXTURES, PRESENT_PAPERS, PRESENT_RELIEF } from '../render/scene/cargoTextures'
 import { prepareBuilding } from '../render/wgpu/load'
 import { bundledManifests } from './parts/bundledExamples'
 
@@ -11,7 +11,8 @@ import { bundledManifests } from './parts/bundledExamples'
 // their packages are registered. Track these downloads so the catalog yields to them.
 const requested = new Set<string>()
 
-export function prefetchSceneAssets(scene: SceneJSON): void {
+/** `presents`: the scene draws its boxes wrapped (IRenderView.setPresents). */
+export function prefetchSceneAssets(scene: SceneJSON, presents = false): void {
   if (typeof fetch === 'undefined') return
   void prepareBuilding(scene).catch((e: unknown) => console.warn('[oip] preparing the building failed', e))
   const ids = new Set<string>()
@@ -41,7 +42,7 @@ export function prefetchSceneAssets(scene: SceneJSON): void {
 
   // Instanced cargo uses shared textures outside the part manifests.
   const CARGO_ASSETS: Record<string, readonly string[]> = {
-    'oip.box': Object.values(CARGO_BOX_TEXTURES),
+    'oip.box': presents ? [...PRESENT_PAPERS, ...Object.values(PRESENT_RELIEF)] : Object.values(CARGO_BOX_TEXTURES),
     'oip.polybag': Object.values(POLYBAG_TEXTURES),
     'oip.pallet': Object.values(PALLET_TEXTURES),
   }

@@ -1,6 +1,6 @@
 // What is worth telling the author of a part that bakes: where its model and colliders sit against the footprint
 // placement and snapping read, and the mistakes that load without an error and then do nothing or do the wrong
-// thing. The check-part CLI and the agent's check_part, create_part and edit_part_definition all read this, so a new
+// thing. The check-part CLI and the agent's check_part and save_part_definition all read this, so a new
 // check is written once. Advice never refuses a part.
 
 import { drawnElsewhere, emptyBox, growBox, isEmpty, meshLinkBox, meshLinkNodeNames, nodeRefExtras, parseGlb, wholeSceneDoubles, type Box3Like } from '../glbBox'

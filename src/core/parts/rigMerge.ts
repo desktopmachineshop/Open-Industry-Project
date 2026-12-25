@@ -1,4 +1,4 @@
-// Changes to a part's rig given by link and joint name, merged into the rig: what the agent tool edit_part_definition
+// Changes to a part's rig given by link and joint name, merged into the rig: what the agent tool save_part_definition
 // (`links`, `joints`) and the edit-rig CLI apply. A rig of many links (an imported model has dozens) changes by the
 // link that differs, never by sending the whole geometry back.
 
